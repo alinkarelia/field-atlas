@@ -271,7 +271,8 @@ final class FieldAtlasUITests: XCTestCase {
         capture("survey-large-text-before-actions")
         for id in ["track-save","track-pause","track-menu","workspace-add"]{let b=app.buttons[id];XCTAssertTrue(b.isHittable,id);XCTAssertTrue(app.windows.firstMatch.frame.contains(b.frame),id);XCTAssertGreaterThanOrEqual(b.frame.height,44,id)}
         tap(app.buttons["track-menu"]);tap(app.buttons["Убрать последнюю точку"])
-        XCTAssertEqual(app.staticTexts["track-count"].label,"262 точек")
+        let updated=NSPredicate(format:"label == %@","262 точек")
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:updated,object:app.staticTexts["track-count"])],timeout:5),.completed,"Wait for the action-sheet dismissal and refreshed accessibility snapshot; the video confirms the counter changes after the action")
         capture("survey-large-text-portrait");XCUIDevice.shared.orientation = .landscapeLeft;awaitRotation(landscape:true)
         XCTAssertTrue(app.buttons["track-save"].isHittable);XCTAssertTrue(app.buttons["workspace-add"].isHittable);capture("survey-large-text-landscape")
         if app.windows.firstMatch.frame.width<1100{XCTAssertGreaterThan(app.buttons["track-save"].frame.minX,app.windows.firstMatch.frame.midX,"Landscape tools must leave the left side of the map clear")}
