@@ -221,7 +221,14 @@ final class FieldAtlasUITests: XCTestCase {
         capture("synthetic-263-fixes-controls")
         tap(app.buttons["workspace-add"]);XCTAssertTrue(app.textFields["observation-title"].waitForExistence(timeout:10));tap(app.textFields["observation-title"]);app.textFields["observation-title"].typeText("Могила без готовой границы");tap(app.buttons["Свернуть"])
         app.terminate();app.launch();let project=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Обход 263 точки")).firstMatch;revealProject(project);tap(project)
-        tap(app.buttons["workspace-survey-draft"]);XCTAssertTrue(app.buttons["survey-problem"].waitForExistence(timeout:10));XCTAssertFalse(app.buttons["survey-confirm"].isEnabled);capture("synthetic-263-recovered-editor")
+        tap(app.buttons["workspace-survey-draft"]);XCTAssertTrue(app.buttons["survey-problem"].waitForExistence(timeout:10));XCTAssertFalse(app.buttons["survey-confirm"].isEnabled)
+        let editorMap=app.otherElements["survey-editor-map"].firstMatch
+        XCTAssertTrue(editorMap.waitForExistence(timeout:5))
+        // The fit padding puts the top edge of this square at 18% (capped
+        // at 150pt). Check actual rendered ink, not just saved vertices.
+        let topInset=min(150,editorMap.frame.height*0.18)/max(1,editorMap.frame.height)
+        assertVisibleSurveyLine(map:editorMap,midpoint:CGVector(dx:0.5,dy:topInset))
+        capture("synthetic-263-recovered-editor")
         tap(app.buttons["survey-simplify"]);XCTAssertTrue(app.buttons["survey-apply-simplification"].waitForExistence(timeout:10));capture("synthetic-jitter-preview");tap(app.buttons["survey-apply-simplification"])
         let ack=app.switches["survey-ack-gaps"];if ack.exists{tap(ack)}
         XCTAssertTrue(app.buttons["survey-confirm"].isEnabled);tap(app.buttons["survey-confirm"]);tap(app.buttons["workspace-objects"])
@@ -234,7 +241,7 @@ final class FieldAtlasUITests: XCTestCase {
         tap(app.buttons["survey-delete"]);XCTAssertEqual(app.staticTexts["survey-point-count"].label,"3 точек")
         tap(app.buttons["survey-undo"]);XCTAssertEqual(app.staticTexts["survey-point-count"].label,"4 точек");XCTAssertFalse(app.buttons["survey-confirm"].isEnabled)
         tap(app.buttons["survey-next"]);tap(app.buttons["survey-insert"])
-        let map=app.otherElements["survey-map"].firstMatch;map.coordinate(withNormalizedOffset:CGVector(dx:0.30,dy:0.30)).tap()
+        let map=app.otherElements["survey-editor-map"].firstMatch;map.coordinate(withNormalizedOffset:CGVector(dx:0.30,dy:0.30)).tap()
         let inserted=NSPredicate(format:"label == %@","5 точек")
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:inserted,object:app.staticTexts["survey-point-count"])],timeout:5),.completed,"Wait for MapLibre's single-tap recognizer to resolve against double-tap zoom")
         tap(app.buttons["survey-undo"])

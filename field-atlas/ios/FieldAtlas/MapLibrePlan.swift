@@ -5,6 +5,7 @@ import FieldCore
 
 struct MapLibrePlan:UIViewRepresentable {
     var records:[Observation];var origin:GeoOrigin?
+    var accessibilityID="survey-map"
     var catalog:TerritoryCatalog?=nil;var mapURL:URL?=nil
     var basemapStyleURL:URL?=nil
     var geographicPosition:GeoOrigin?=nil;var accuracy:Double?=nil
@@ -23,7 +24,7 @@ struct MapLibrePlan:UIViewRepresentable {
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->MLNMapView {
         let map=SurveyMapView(frame:.zero,styleURL:basemapStyleURL ?? Bundle.main.url(forResource:"map-style",withExtension:"json"))
-        map.delegate=context.coordinator;map.accessibilityIdentifier="survey-map"
+        map.delegate=context.coordinator;map.accessibilityIdentifier=accessibilityID
         map.onLayout={ [weak coordinator=context.coordinator] map in coordinator?.fitInitial(map) }
         map.logoView.isHidden=true;map.attributionButton.isHidden=true
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap(_:)))

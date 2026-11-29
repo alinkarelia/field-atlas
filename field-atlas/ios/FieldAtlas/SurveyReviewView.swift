@@ -45,12 +45,12 @@ struct SurveyReviewView:View {
             GeometryReader { proxy in
                 ZStack(alignment:.topTrailing){
                     if draft.origin != nil {
-                        MapLibrePlan(records:[preview],origin:draft.origin,basemapStyleURL:maps.styleURL,
+                        MapLibrePlan(records:[preview],origin:draft.origin,accessibilityID:"survey-editor-map",basemapStyleURL:maps.styleURL,
                             focus:focus,focusZoom:19,track:source?.segments ?? [],zoomRequest:zoom,fitRequest:fit,
                             reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,
                             placing:true,onPick:pickGeographic,onVertex:{index in if mode=="select"{selectVertex(index)}else{pick(draft.points[index])}},onMapError:{maps.mapFailed()})
                     }else{
-                        LocalPlan(records:[preview],track:source?.segments ?? [],centerRequest:fit,reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,controlsTopInset:12,onPick:pick)
+                        LocalPlan(records:[preview],accessibilityID:"survey-editor-map",track:source?.segments ?? [],centerRequest:fit,reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,controlsTopInset:12,onPick:pick)
                     }
                     if draft.origin != nil {VStack(spacing:6){
                         mapButton("plus","Приблизить"){zoom+=1}

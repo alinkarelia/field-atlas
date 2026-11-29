@@ -3,6 +3,7 @@ import FieldCore
 
 struct LocalPlan: View {
     var records: [Observation]
+    var accessibilityID="survey-map"
     var track: [[[Double]]] = []
     var currentPosition:[Double]?=nil
     var centerRequest=UUID()
@@ -37,7 +38,7 @@ struct LocalPlan: View {
                     .contentShape(Rectangle())
                     .accessibilityElement(children:.ignore)
                     .accessibilityLabel("План участка")
-                    .accessibilityIdentifier("survey-map")
+                    .accessibilityIdentifier(accessibilityID)
                     .gesture(DragGesture(minimumDistance:6)
                         .updating($translation) { value,state,_ in state=value.translation }
                         .onEnded { value in viewport.pan(x:value.translation.width,y:value.translation.height) })
