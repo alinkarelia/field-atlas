@@ -62,11 +62,13 @@ struct WorkspaceView:View {
                 if !compact{HStack{Spacer();Button{mapFocus=nil;mapFocusBounds=nil;maps.updateContext(location.visiblePosition);location.locate();centerRequest=UUID();if location.canOpenSettings{showGPS=true}}label:{Image(systemName:"location").frame(width:48,height:48).background(.regularMaterial,in:Circle())}.accessibilityLabel("Моё положение").accessibilityIdentifier("map-locate")}.padding(.horizontal,16)}
                 if showGeo && project.type.outdoor {geoControls}
                 Spacer(minLength:0)
+                VStack(spacing:8){
                 if missions.active{Button("● Записывается: "+(missions.selected?.title ?? "маршрут")){showMissions=true}.font(.footnote).padding(8).background(.regularMaterial,in:Capsule())}
                 if let notice {HStack{Text(notice).font(.footnote);Spacer();Button{self.notice=nil}label:{Image(systemName:"xmark").frame(width:36,height:36)}.accessibilityLabel("Убрать уведомление")}.padding(.leading,12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)).padding(.horizontal)}
                 if let kind=trackKind{trackPanel(kind)}
                 else if marker != nil || pendingPoint != nil{placementPanel}
                 else{nextStepPanel}
+                }.frame(maxWidth:compact && busyMap ? 340:.infinity).frame(maxWidth:.infinity,alignment:.trailing)
                 dockBar
             }
         }
@@ -107,7 +109,7 @@ struct WorkspaceView:View {
                 Button{geoZoom+=1}label:{Image(systemName:"plus").frame(width:44,height:44)}.accessibilityLabel("Приблизить").accessibilityIdentifier("map-zoom-in")
                 Button{geoZoom-=1}label:{Image(systemName:"minus").frame(width:44,height:44)}.accessibilityLabel("Отдалить").accessibilityIdentifier("map-zoom-out")
                 Button{mapFocusBounds=nil;mapFocus=nil;geoFit=UUID()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:44,height:44)}.accessibilityLabel("Показать весь план").accessibilityIdentifier("map-fit")
-            }.padding(.horizontal,12).background(.regularMaterial,in:Capsule()).padding(.horizontal,16)
+            }.padding(.horizontal,12).background(.regularMaterial,in:Capsule()).frame(maxWidth:300).padding(.horizontal,16).frame(maxWidth:.infinity,alignment:.trailing)
         }else{
         HStack(alignment:.top){
             if !busyMap {VStack(alignment:.leading,spacing:4){Button{showTerritory=true}label:{Label("Карта и места",systemImage:"map").font(.subheadline).padding(12).background(.regularMaterial,in:Capsule())}.accessibilityIdentifier("workspace-territory")
@@ -133,7 +135,7 @@ struct WorkspaceView:View {
         selectPoint(Geometry.local(lat:coordinate[0],lon:coordinate[1],origin:origin))
     }
     private var header:some View {
-        HStack(spacing:8){Button{if prepareWork(){onBack()}}label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.accessibilityLabel("К проектам");VStack(alignment:.leading,spacing:3){Text(project.title).font(.headline).lineLimit(1);Text(project.type.title).font(.caption).foregroundStyle(.secondary)};Spacer(minLength:0);Button{if prepareWork(){showAssistant=true}}label:{Text("x0").font(.system(size:20,weight:.bold,design:.rounded)).frame(width:48,height:48)}.accessibilityLabel("Помощник x0").accessibilityIdentifier("workspace-assistant");Button{if prepareWork(){showTransfer=true}}label:{Image(systemName:"icloud.and.arrow.up").frame(width:44,height:44)}.accessibilityLabel("Передать").accessibilityIdentifier("workspace-transfer")}.padding(8).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12).padding(.top,8)
+        HStack(spacing:8){Button{if prepareWork(){onBack()}}label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.accessibilityLabel("К проектам");VStack(alignment:.leading,spacing:3){Text(project.title).font(.headline).lineLimit(1);if !compact{Text(project.type.title).font(.caption).foregroundStyle(.secondary)}};Spacer(minLength:0);Button{if prepareWork(){showAssistant=true}}label:{Text("x0").font(.system(size:20,weight:.bold,design:.rounded)).frame(width:48,height:48)}.accessibilityLabel("Помощник x0").accessibilityIdentifier("workspace-assistant");Button{if prepareWork(){showTransfer=true}}label:{Image(systemName:"icloud.and.arrow.up").frame(width:44,height:44)}.accessibilityLabel("Передать").accessibilityIdentifier("workspace-transfer")}.padding(8).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12).padding(.top,8)
     }
     private var nextStepPanel:some View {
         VStack(alignment:.leading,spacing:10){
@@ -155,7 +157,7 @@ struct WorkspaceView:View {
     private func dock(_ title:String,_ symbol:String,action:@escaping()->Void)->some View {Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title3);Text(title).font(.system(size:10,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)}.frame(maxWidth:.infinity,minHeight:54).contentShape(Rectangle()).foregroundStyle(.white)}.buttonStyle(.plain)}
     private func trackPanel(_ kind:String)->some View {
         VStack(alignment:.leading,spacing:8){
-            HStack{Image(systemName:location.paused ? "pause.circle.fill":location.manual ? "hand.draw":"record.circle").foregroundStyle(location.paused ? .orange:Palette.green);Text(trackTitle(kind)).font(.headline);Text(location.manual ? "по точкам":location.paused ? "пауза":"GPS").font(.caption);Spacer();Text("\(location.points.count) точек").monospacedDigit().font(.caption).accessibilityIdentifier("track-count")}
+            HStack{Image(systemName:location.paused ? "pause.circle.fill":location.manual ? "hand.draw":"record.circle").foregroundStyle(location.paused ? .orange:Palette.green);Text(trackTitle(kind)).font(compact ? .subheadline:.headline).lineLimit(1);if !compact{Text(location.manual ? "по точкам":location.paused ? "пауза":"GPS").font(.caption)};Spacer();Text("\(location.points.count) точек").monospacedDigit().font(.caption).lineLimit(1).accessibilityIdentifier("track-count")}
             if !compact{
                 if location.manual{Text("Добавляйте точки касанием. Их можно будет передвинуть в редакторе.").font(.caption)}
                 else{Button{showGPS=true}label:{Text(location.message+(location.gapCount>0 ? " · разрывов: \(location.gapCount)":"")).font(.caption).frame(maxWidth:.infinity,alignment:.leading)}.accessibilityIdentifier("track-gps-status")}
@@ -163,7 +165,7 @@ struct WorkspaceView:View {
             HStack(spacing:8){
                 if !location.manual{Button{location.pause()}label:{Image(systemName:location.paused ? "play.fill":"pause.fill").frame(width:44,height:44)}.buttonStyle(.bordered).accessibilityLabel(location.paused ? "Продолжить запись":"Пауза записи").accessibilityIdentifier("track-pause")}
                 Button{showTrackMenu=true}label:{Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("Действия с обходом").accessibilityIdentifier("track-menu")
-                Button{finishTrack()}label:{Text("Сохранить").font(.headline).lineLimit(1).frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.borderedProminent).accessibilityIdentifier("track-save")
+                Button{finishTrack()}label:{Text("Сохранить").font(.headline).lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.borderedProminent).accessibilityIdentifier("track-save")
             }
         }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12)
     }

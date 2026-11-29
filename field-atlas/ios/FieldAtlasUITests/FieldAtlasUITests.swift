@@ -274,6 +274,7 @@ final class FieldAtlasUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["track-count"].label,"262 точек")
         capture("survey-large-text-portrait");XCUIDevice.shared.orientation = .landscapeLeft;awaitRotation(landscape:true)
         XCTAssertTrue(app.buttons["track-save"].isHittable);XCTAssertTrue(app.buttons["workspace-add"].isHittable);capture("survey-large-text-landscape")
+        if app.windows.firstMatch.frame.width<1100{XCTAssertGreaterThan(app.buttons["track-save"].frame.minX,app.windows.firstMatch.frame.midX,"Landscape tools must leave the left side of the map clear")}
         tap(app.buttons["track-save"]);XCTAssertTrue(app.buttons["survey-close"].waitForExistence(timeout:10));XCTAssertTrue(app.buttons["survey-close"].isHittable)
         capture("survey-editor-landscape");tap(app.buttons["survey-close"])
     }
