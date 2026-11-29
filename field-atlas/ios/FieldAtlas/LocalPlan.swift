@@ -88,10 +88,10 @@ struct LocalPlan: View {
         }
         for record in records {
             if record.points.count>1 {
-                let parts=record.kind=="boundary" || record.segments.isEmpty ? [record.points]:record.segments
+                let parts=record.surveyDisplayParts
                 for vertices in parts {
                     var path=Path();path.addLines(vertices.filter{$0.count>=2}.map(point))
-                    if record.kind=="boundary" { path.closeSubpath();context.fill(path,with:.color(.green.opacity(0.05))) }
+                    if record.isConfirmedBoundary { path.closeSubpath();context.fill(path,with:.color(.green.opacity(0.05))) }
                     context.stroke(path,with:.color(record.needsReview ? .orange:record.kind=="boundary" ? Palette.green.opacity(0.6):.white),style:StrokeStyle(lineWidth:record.kind=="road" ? 10:2,lineCap:.round,dash:record.kind=="boundary" ? [5,4]:[]))
                 }
             }

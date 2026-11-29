@@ -42,10 +42,14 @@ struct WorkspaceView:View {
     @State private var showTrackOptions=false
     @State private var requestedTrack="boundary"
     @State private var recordFilter="all"
+    @State private var reviewingSurvey:Observation?
+    @State private var recoveryFailed=false
+    @State private var hasLoaded=false
     private var records:[Observation]{store.records(project.id)}
     private var objects:[Observation]{records.filter{!["boundary","road","path"].contains($0.kind)}}
     private var busyMap:Bool{trackKind != nil || marker != nil || pendingPoint != nil}
-    private var hasBoundary:Bool{records.contains{$0.kind=="boundary"}}
+    private var hasBoundary:Bool{records.contains{$0.isConfirmedBoundary}}
+    private var draftSurveys:[Observation]{records.filter{$0.isSurvey && $0.status != "complete"}}
     private var compact:Bool{verticalSizeClass == .compact}
     private func trackTitle(_ kind:String)->String{kind=="boundary" ? "Граница":kind=="road" ? "Дорога":"Тропинка"}
     var body:some View {
@@ -65,15 +69,15 @@ struct WorkspaceView:View {
                 dockBar
             }
         }
-        .onAppear{maps.load(root:store.root);territory.load(root:store.root);location.origin=store.state.origins[project.id];if let saved=store.loadTrack(project.id){trackKind=saved.kind;location.restore(saved);if saved.origin==nil && location.origin==nil && !saved.points.isEmpty{showGeo=false}};location.trackChanged={saveTrack()};location.originChanged={origin in do{try store.setOrigin(origin,projectId:project.id)}catch{notice=error.localizedDescription}};if project.type.outdoor{location.locate();maps.updateContext(location.visiblePosition ?? location.origin)}}
+        .onAppear{loadWorkspace()}
         .onDisappear{saveTrack();location.stop();location.stopLocation()}
-        .onChange(of:phase){_,p in if p == .background{if trackKind != nil,!location.manual,!location.paused{location.pause();saveTrack()};location.stopLocation()}else if p == .active,project.type.outdoor{location.locate()}}
+        .onChange(of:phase){_,p in if p == .background{saveTrack();if trackKind==nil || location.manual || location.paused{location.stopLocation()}}else if p == .active,project.type.outdoor{location.locate()}}
         .onChange(of:location.position){_,_ in if markerGPS,let p=location.freshPosition{saveMarker(p,gps:true)}}
-        .alert("В границе есть разрывы GPS",isPresented:$confirmBoundary){Button("Сохранить с пометкой проверки"){finishTrack(acceptGap:true)};Button("Вернуться к обходу",role:.cancel){}}message:{Text("Концы разрывов соединятся прямыми. Проверьте эти участки; точность границы ограничена GPS.")}
         .alert("Отменить текущий обход?",isPresented:$confirmDiscard){Button("Удалить незавершённый обход",role:.destructive){do{try store.clearTrack(project.id);location.stop();location.points=[];location.segments=[];trackKind=nil;notice="Незавершённый обход удалён"}catch{notice=error.localizedDescription}};Button("Продолжить",role:.cancel){}}message:{Text("Сохранённые границы, дороги и карточки останутся.")}
         .fullScreenCover(item:$editing){record in ObservationWizard(project:project,initial:record,onPick:{value in pendingPoint=value;editing=nil;showGeo=project.type.outdoor;notice=nil})}
         .fullScreenCover(isPresented:$showList){recordsView}
         .fullScreenCover(isPresented:$showScanReview){ScanReviewScreen(project:project)}
+        .fullScreenCover(item:$reviewingSurvey){record in SurveyReviewView(project:project,record:record,onResume:{value in reviewingSurvey=nil;resumeSurvey(value)})}
         .sheet(isPresented:$showTransfer){TransferView(project:project)}
         .sheet(isPresented:$showAssistant){FieldAssistantView(project:project,context:"Тип работы: \(project.type.title). Границ: \(records.filter{$0.kind=="boundary"}.count). Захоронений: \(records.filter{$0.kind=="grave"}.count). Карточек: \(objects.count). Секторов: \(store.state.scans.filter{$0.projectId==project.id}.count).")}
         .sheet(isPresented:$showMissions){FieldMissionsView(project:project)}
@@ -110,10 +114,11 @@ struct WorkspaceView:View {
         selectPoint(Geometry.local(lat:coordinate[0],lon:coordinate[1],origin:origin))
     }
     private var header:some View {
-        HStack(spacing:8){Button(action:onBack){Image(systemName:"chevron.left").frame(width:44,height:44)}.accessibilityLabel("К проектам");VStack(alignment:.leading,spacing:3){Text(project.title).font(.headline).lineLimit(1);Text(project.type.title).font(.caption).foregroundStyle(.secondary)};Spacer(minLength:0);Button{showAssistant=true}label:{Text("x0").font(.system(size:20,weight:.bold,design:.rounded)).frame(width:48,height:48)}.accessibilityLabel("Помощник x0").accessibilityIdentifier("workspace-assistant");Button{showTransfer=true}label:{Image(systemName:"icloud.and.arrow.up").frame(width:44,height:44)}.accessibilityLabel("Передать")}.padding(8).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12).padding(.top,8)
+        HStack(spacing:8){Button{if prepareWork(){onBack()}}label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.accessibilityLabel("К проектам");VStack(alignment:.leading,spacing:3){Text(project.title).font(.headline).lineLimit(1);Text(project.type.title).font(.caption).foregroundStyle(.secondary)};Spacer(minLength:0);Button{if prepareWork(){showAssistant=true}}label:{Text("x0").font(.system(size:20,weight:.bold,design:.rounded)).frame(width:48,height:48)}.accessibilityLabel("Помощник x0").accessibilityIdentifier("workspace-assistant");Button{if prepareWork(){showTransfer=true}}label:{Image(systemName:"icloud.and.arrow.up").frame(width:44,height:44)}.accessibilityLabel("Передать").accessibilityIdentifier("workspace-transfer")}.padding(8).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12).padding(.top,8)
     }
     private var nextStepPanel:some View {
         VStack(alignment:.leading,spacing:10){
+            if let draft=draftSurveys.last{Button{reviewingSurvey=draft}label:{Label("\(draft.title) · продолжить / исправить",systemImage:"pencil.and.outline").font(.subheadline).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)}.accessibilityIdentifier("workspace-survey-draft")}
             HStack{Text(project.type == .cemetery ? "Работа на кладбище":"План работы").font(.headline);Spacer();Button("Все действия"){showTools=true}.font(.subheadline).accessibilityIdentifier("workspace-guide")}
             if project.type.outdoor {
                 HStack(spacing:6){quick("Граница","point.topleft.down.curvedto.point.bottomright.up","boundary");quick("Дорога","road.lanes","road");quick("Тропинка","figure.walk","path")}
@@ -126,17 +131,22 @@ struct WorkspaceView:View {
         Button{openTrack(kind)}label:{VStack(spacing:6){Image(systemName:symbol);Text(title).font(.caption.weight(.semibold))}.frame(maxWidth:.infinity,minHeight:52).background(Palette.green.opacity(0.09),in:RoundedRectangle(cornerRadius:10))}.buttonStyle(.plain).accessibilityIdentifier("workspace-"+kind)
     }
     private var dockBar:some View {
-        HStack(spacing:0){dock(project.type == .cemetery ? "Захоронение":"Карточка","plus"){createObject()}.accessibilityLabel("Добавить: "+project.type.objectTitle).accessibilityIdentifier("workspace-add");dock("Метки","mappin.and.ellipse"){showTools=true}.accessibilityIdentifier("workspace-tools");dock("Снять","viewfinder"){showScan=true}.accessibilityIdentifier("workspace-scan");dock("Задания","clock"){showMissions=true}.accessibilityIdentifier("workspace-missions");dock("Список","list.bullet"){showList=true}.accessibilityIdentifier("workspace-objects")}.disabled(busyMap).padding(5).background(Palette.green,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12).padding(.bottom,8)
+        HStack(spacing:0){dock(project.type == .cemetery ? "Захоронение":"Карточка","plus"){if prepareWork(){createObject()}}.accessibilityLabel("Добавить: "+project.type.objectTitle).accessibilityIdentifier("workspace-add");dock("Метки","mappin.and.ellipse"){if prepareWork(){showTools=true}}.accessibilityIdentifier("workspace-tools");dock("Снять","viewfinder"){if prepareWork(){showScan=true}}.accessibilityIdentifier("workspace-scan");dock("Задания","clock"){if prepareWork(){showMissions=true}}.accessibilityIdentifier("workspace-missions");dock("Список","list.bullet"){if prepareWork(){showList=true}}.accessibilityIdentifier("workspace-objects")}.padding(5).background(Palette.green,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12).padding(.bottom,8)
     }
     private func dock(_ title:String,_ symbol:String,action:@escaping()->Void)->some View {Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title3);Text(title).font(.system(size:10,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)}.frame(maxWidth:.infinity,minHeight:54).contentShape(Rectangle()).foregroundStyle(.white)}.buttonStyle(.plain)}
     private func trackPanel(_ kind:String)->some View {
-        VStack(alignment:.leading,spacing:10){
-            HStack{Text(trackTitle(kind)+(location.manual ? " · по точкам":" · обход GPS")).font(.headline);Spacer();Text("\(location.points.count) точек").monospacedDigit().font(.caption).accessibilityIdentifier("track-count")}
-            if !compact{Text(location.manual ? "Касайтесь плана: добавляйте углы по порядку. Двумя пальцами меняйте масштаб.":kind=="boundary" ? "Идите вдоль внешней границы и вернитесь к началу. Точки записываются автоматически.":"Идите по середине выбранной дороги или тропинки. В конце нажмите «Сохранить».").font(.caption)}
-            if !location.manual{Text(location.message).font(.caption).foregroundStyle(.secondary)}
-            HStack{if !location.manual{Button(location.paused ? "Продолжить":"Пауза"){location.pause()}.buttonStyle(.bordered).accessibilityIdentifier("track-pause")};Button("Убрать точку"){location.undo()}.disabled(location.points.isEmpty).accessibilityIdentifier("track-undo");Spacer();Button("Сохранить"){finishTrack()}.buttonStyle(.borderedProminent).disabled(location.points.count < (kind=="boundary" ? 3:2)).accessibilityIdentifier("track-save")}
-            Button("Отменить \(location.manual ? "контур":"обход")",role:.destructive){confirmDiscard=true}.font(.caption).accessibilityIdentifier("track-discard")
-        }.padding(14).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12)
+        VStack(alignment:.leading,spacing:8){
+            HStack{Image(systemName:location.paused ? "pause.circle.fill":location.manual ? "hand.draw":"record.circle").foregroundStyle(location.paused ? .orange:Palette.green);Text(trackTitle(kind)).font(.headline);Text(location.manual ? "по точкам":location.paused ? "пауза":"GPS").font(.caption);Spacer();Text("\(location.points.count) точек").monospacedDigit().font(.caption).accessibilityIdentifier("track-count")}
+            if !compact{
+                if location.manual{Text("Добавляйте точки касанием. Их можно будет передвинуть в редакторе.").font(.caption)}
+                else{Button{showGPS=true}label:{Text(location.message+(location.gapCount>0 ? " · разрывов: \(location.gapCount)":"")).font(.caption).frame(maxWidth:.infinity,alignment:.leading)}.accessibilityIdentifier("track-gps-status")}
+            }
+            HStack(spacing:8){
+                if !location.manual{Button{location.pause()}label:{Image(systemName:location.paused ? "play.fill":"pause.fill").frame(width:44,height:44)}.buttonStyle(.bordered).accessibilityLabel(location.paused ? "Продолжить запись":"Пауза записи").accessibilityIdentifier("track-pause")}
+                Menu{Button("Убрать последнюю точку"){location.undo()}.disabled(location.points.isEmpty).accessibilityIdentifier("track-undo");Button("Сохранить и свернуть"){_ = prepareWork()};Button("Удалить незавершённый обход",role:.destructive){confirmDiscard=true}.accessibilityIdentifier("track-discard")}label:{Image(systemName:"ellipsis").frame(width:44,height:44)}.accessibilityLabel("Действия с обходом").accessibilityIdentifier("track-menu")
+                Button{finishTrack()}label:{Text("Сохранить").font(.headline).lineLimit(1).frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.borderedProminent).accessibilityIdentifier("track-save")
+            }
+        }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12)
     }
     private var placementPanel:some View {
         VStack(alignment:.leading,spacing:10){Text(pendingPoint != nil ? "Место захоронения / объекта":marker?.title ?? "Метка").font(.headline);Text("Коснитесь нужного места на плане. Масштаб можно изменить кнопками + и −.").font(.subheadline)
@@ -181,7 +191,7 @@ struct WorkspaceView:View {
         NavigationStack{List{
             Picker("Показывать",selection:$recordFilter){Text("Всё").tag("all");Text("Карточки").tag("cards");Text("Пути").tag("tracks")}.pickerStyle(.segmented)
             ForEach(records.filter{recordFilter=="all" || (recordFilter=="tracks") == ["boundary","road","path"].contains($0.kind)}){record in
-                if ["boundary","road","path"].contains(record.kind){VStack(alignment:.leading,spacing:5){Text(record.title.isEmpty ? trackTitle(record.kind):record.title).font(.headline);Text("\(record.points.count) точек"+(record.kind=="boundary" ? String(format:" · %.0f м²",Geometry.area(record.points)):"")+(record.needsReview ? " · требует проверки":"")).font(.caption).foregroundStyle(.secondary)}}
+                if record.isSurvey{Button{showList=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.3){reviewingSurvey=record}}label:{HStack{Image(systemName:record.status=="complete" ? "checkmark.seal":"pencil.and.outline");VStack(alignment:.leading,spacing:5){Text(record.title.isEmpty ? trackTitle(record.kind):record.title).font(.headline);Text("\(record.points.count) точек"+(record.isConfirmedBoundary ? String(format:" · ≈ %.0f м²",Geometry.area(record.points)):"")+" · "+(record.status=="complete" ? "Проверено":"Черновик · можно исправить")).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right")}}.accessibilityIdentifier("survey-record-"+record.id)}
                 else{Button{showList=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.3){editing=record}}label:{HStack{Image(systemName:SurveyFeature(rawValue:record.kind)?.symbol ?? "rectangle.stack");VStack(alignment:.leading,spacing:4){Text(record.title.isEmpty ? project.type.objectTitle+" · "+record.id.prefix(6):record.title);Text("\(record.photos.count) фото · "+(record.status=="complete" ? "Собрано":"Черновик")).font(.caption).foregroundStyle(.secondary)}}}}
             }
             if records.isEmpty{Text("Пока нет объектов. Создайте карточку или начните обход на карте.")}
@@ -198,15 +208,55 @@ struct WorkspaceView:View {
         if let nearest,let p=nearest.point,hypot(p[0]-point[0],p[1]-point[1])<3{editing=nearest}
     }
     private func saveMarker(_ point:[Double],gps:Bool){guard let marker else{return};var value=Observation(projectId:project.id,kind:marker.rawValue);value.point=point;value.origin=store.state.origins[project.id];value.locationAccuracy=gps ? location.accuracy:nil;value.locationMethod=gps ? "gps":"manual";value.needsReview=true;value.title=marker.title;if marker == .anomaly{value.comments="Наблюдаемое углубление. Наличие захоронения не подтверждено."};do{try store.save(value);self.marker=nil;markerGPS=false;location.stop();editing=value;notice=nil}catch{notice=error.localizedDescription}}
-    private func saveTrack(){guard let kind=trackKind else{return};do{try store.saveTrack(TrackSnapshot(kind:kind,points:location.points,segments:location.segments,needsReview:location.needsReview,manual:location.manual,origin:location.origin),projectId:project.id)}catch{notice="Обход не сохранён: \(error.localizedDescription)";location.paused=true}}
-    private func beginTrack(_ kind:String,manual:Bool=false){if let saved=store.loadTrack(project.id){trackKind=saved.kind;location.restore(saved);notice="Продолжите ранее сохранённый обход";return};trackKind=kind;notice=nil;location.begin(manual:manual);saveTrack()}
-    private func finishTrack(acceptGap:Bool=false){
-        guard let kind=trackKind else{return}
-        if kind=="boundary" && !Geometry.validPolygon(location.points){notice="Контур пересекается или в нём мало точек. Уберите ошибочные последние точки.";return}
-        if kind=="boundary" && location.needsReview && !location.manual && !acceptGap{confirmBoundary=true;return}
-        guard location.points.count>=2 else{notice="Недостаточно точек";return}
-        var value=Observation(projectId:project.id,kind:kind);value.title=trackTitle(kind)+" \(records.filter{$0.kind==kind}.count+1)";value.points=location.points;value.segments=location.segments;value.origin=location.origin;value.needsReview=location.needsReview;value.locationMethod=location.manual ? "manual":"gps";value.status="complete"
-        if value.needsReview{value.comments=location.manual ? "Ручной контур на плане; положение и размеры требуют проверки.":"В обходе есть разрывы GPS; соединения требуют проверки."}
-        do{try store.save(value);try store.clearTrack(project.id);location.stop();location.points=[];location.segments=[];trackKind=nil;notice=value.title+" сохранена. Можно добавлять карточки, пути и метки."}catch{notice=error.localizedDescription}
+    private func saveTrack(){guard let kind=trackKind,!recoveryFailed else{return};do{try store.saveTrack(location.snapshot(kind:kind),projectId:project.id)}catch{notice="Не удалось записать обход на диск: \(error.localizedDescription). Точки пока остаются в памяти.";location.paused=true}}
+    private func beginTrack(_ kind:String,manual:Bool=false){
+        do{
+            if let saved=try store.readTrack(project.id){trackKind=saved.kind;location.restore(saved);notice="Обход восстановлен. Можно сохранить черновик или продолжить.";return}
+            recoveryFailed=false;trackKind=kind;notice=nil;location.begin(manual:manual);saveTrack()
+        }catch{recoveryFailed=true;notice="Временный обход не читается. Исходный файл сохранён. Карточки доступны; новый обход не затрёт старый."}
     }
+    @discardableResult private func prepareWork()->Bool{
+        if trackKind != nil,parkTrack()==nil{return false}
+        pendingPoint=nil;marker=nil;markerGPS=false;return true
+    }
+    private func parkTrack()->Observation?{
+        guard let kind=trackKind else{return nil}
+        location.pauseForWork()
+        do{
+            let record=try store.archiveTrack(location.snapshot(kind:kind),projectId:project.id,title:trackTitle(kind)+" \(records.filter{$0.kind==kind}.count+1)")
+            location.stop();location.points=[];location.segments=[];trackKind=nil
+            notice="Обход сохранён черновиком. Его можно исправить через «Список».";return record
+        }catch{notice="Не удалось сохранить обход: \(error.localizedDescription). Не закрывайте приложение; точки остаются на экране.";return nil}
+    }
+    private func finishTrack(){if let record=parkTrack(){notice=nil;reviewingSurvey=record}}
+    private func resumeSurvey(_ record:Observation){
+        guard trackKind==nil else{return}
+        let saved=TrackSnapshot(kind:record.kind,points:record.points,segments:record.segments.isEmpty ? [record.points]:record.segments,needsReview:true,manual:record.locationMethod=="manual",origin:record.origin,id:record.id)
+        do{try store.saveTrack(saved,projectId:project.id);trackKind=record.kind;location.restore(saved);showGeo=record.origin != nil;notice=location.manual ? "Продолжайте добавлять точки на карту":"Продолжение на паузе. Нажмите ▶ у начала следующего участка."}
+        catch{notice="Не удалось продолжить обход: \(error.localizedDescription)"}
+    }
+    private func loadWorkspace(){
+        if !hasLoaded{
+            hasLoaded=true;maps.load(root:store.root);territory.load(root:store.root);location.origin=store.state.origins[project.id]
+            do{if let saved=try store.readTrack(project.id){trackKind=saved.kind;location.restore(saved);if saved.origin==nil && location.origin==nil && !saved.points.isEmpty{showGeo=false}}}
+            catch{recoveryFailed=true;notice="Не удалось открыть временный обход. Его файл сохранён; карточки и остальные материалы доступны."}
+            location.trackChanged={saveTrack()};location.originChanged={origin in do{try store.setOrigin(origin,projectId:project.id)}catch{notice=error.localizedDescription}}
+            #if DEBUG
+            installSurveyFixtureIfRequested()
+            #endif
+        }
+        if trackKind != nil{location.recording=true}
+        if project.type.outdoor{location.locate();maps.updateContext(location.visiblePosition ?? location.origin)}
+    }
+    #if DEBUG
+    private func installSurveyFixtureIfRequested(){
+        guard ProcessInfo.processInfo.environment["FIELD_ATLAS_TEST_SESSION"] != nil,
+              let name=ProcessInfo.processInfo.environment["FIELD_ATLAS_TEST_TRACK"],!FileManager.default.fileExists(atPath:store.root.appendingPathComponent("survey-fixture-installed").path) else{return}
+        let p=SurveyDebugFixtures.points(name)
+        let origin=GeoOrigin(lat:61.0,lon:36.0)
+        let split=name=="gaps" ? [Array(p.prefix(2)),Array(p.dropFirst(2))]:[p]
+        let saved=TrackSnapshot(kind:name=="gaps" ? "road":"boundary",points:p,segments:split,needsReview:true,manual:false,origin:origin,id:UUID().uuidString)
+        do{try store.setOrigin(origin,projectId:project.id);try store.saveTrack(saved,projectId:project.id);try Data("synthetic".utf8).write(to:store.root.appendingPathComponent("survey-fixture-installed"));trackKind=saved.kind;location.restore(saved);notice="Учебный GPS-трек для проверки · не полевые данные"}catch{notice=error.localizedDescription}
+    }
+    #endif
 }

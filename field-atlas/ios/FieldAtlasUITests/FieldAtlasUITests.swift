@@ -192,11 +192,65 @@ final class FieldAtlasUITests: XCTestCase {
             let a=points[points.count-2],b=points[points.count-1]
             assertVisibleSurveyLine(map:map,midpoint:CGVector(dx:(a.dx+b.dx)/2,dy:(a.dy+b.dy)/2))
             capture("manual-"+kind);tap(app.buttons["track-save"])
+            XCTAssertTrue(app.buttons["survey-confirm"].waitForExistence(timeout:10));tap(app.buttons["survey-confirm"])
             XCTAssertTrue(app.buttons["workspace-add"].isEnabled)
         }
         tap(app.buttons["workspace-objects"])
         for name in ["Граница 1","Дорога 1","Тропинка 1"]{XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout:5))}
         capture("cemetery-saved-paths")
+    }
+    private func startSurveyFixture(_ name:String,_ title:String){
+        app.terminate();app.launchEnvironment["FIELD_ATLAS_TEST_TRACK"]=name;app.launch();create("cemetery",title)
+        XCTAssertTrue(app.staticTexts["track-count"].waitForExistence(timeout:10))
+    }
+    func test263FixWalkNeverBlocksGraveAndCanBeRepairedAfterRelaunch(){
+        startSurveyFixture("jitter","Обход 263 точки")
+        XCTAssertEqual(app.staticTexts["track-count"].label,"263 точек")
+        for id in ["workspace-add","workspace-tools","workspace-scan","workspace-missions","workspace-objects"]{XCTAssertTrue(app.buttons[id].isEnabled)}
+        capture("synthetic-263-fixes-controls")
+        tap(app.buttons["workspace-add"]);XCTAssertTrue(app.textFields["observation-title"].waitForExistence(timeout:10));tap(app.textFields["observation-title"]);app.textFields["observation-title"].typeText("Могила без готовой границы");tap(app.buttons["Свернуть"])
+        app.terminate();app.launch();let project=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Обход 263 точки")).firstMatch;revealProject(project);tap(project)
+        tap(app.buttons["workspace-survey-draft"]);XCTAssertTrue(app.buttons["survey-problem"].waitForExistence(timeout:10));XCTAssertFalse(app.buttons["survey-confirm"].isEnabled);capture("synthetic-263-recovered-editor")
+        tap(app.buttons["survey-simplify"]);XCTAssertTrue(app.buttons["survey-apply-simplification"].waitForExistence(timeout:10));capture("synthetic-jitter-preview");tap(app.buttons["survey-apply-simplification"])
+        let ack=app.switches["survey-ack-gaps"];if ack.exists{tap(ack)}
+        XCTAssertTrue(app.buttons["survey-confirm"].isEnabled);tap(app.buttons["survey-confirm"]);tap(app.buttons["workspace-objects"])
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Могила без готовой границы")).firstMatch.exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Граница 1")).firstMatch.exists);capture("saved-boundary-and-independent-grave")
+    }
+    func testCrossingCanBeEditedInMiddleWithDeleteUndoInsertAndMove(){
+        startSurveyFixture("crossing","Редактор пересечения");tap(app.buttons["track-save"])
+        XCTAssertFalse(app.buttons["survey-confirm"].isEnabled);tap(app.buttons["survey-next"])
+        tap(app.buttons["survey-delete"]);XCTAssertEqual(app.staticTexts["survey-point-count"].label,"3 точек")
+        tap(app.buttons["survey-undo"]);XCTAssertEqual(app.staticTexts["survey-point-count"].label,"4 точек");XCTAssertFalse(app.buttons["survey-confirm"].isEnabled)
+        tap(app.buttons["survey-next"]);tap(app.buttons["survey-insert"])
+        let map=app.otherElements["survey-map"].firstMatch;map.coordinate(withNormalizedOffset:CGVector(dx:0.30,dy:0.30)).tap()
+        XCTAssertEqual(app.staticTexts["survey-point-count"].label,"5 точек");tap(app.buttons["survey-undo"])
+        tap(app.buttons["survey-next"]);tap(app.buttons["survey-move"]);map.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.27)).tap()
+        XCTAssertEqual(app.staticTexts["survey-point-count"].label,"4 точек");capture("manual-vertex-edit-with-original-preserved")
+        tap(app.buttons["survey-close"]);tap(app.buttons["workspace-survey-draft"]);XCTAssertEqual(app.staticTexts["survey-point-count"].label,"4 точек")
+    }
+    func testNoGPSAndZeroPointsStillAllowSavingAndCreatingGrave(){
+        startSurveyFixture("empty","Нет сигнала")
+        XCTAssertTrue(app.buttons["track-save"].isEnabled);tap(app.buttons["track-save"])
+        XCTAssertEqual(app.staticTexts["survey-point-count"].label,"0 точек");XCTAssertFalse(app.buttons["survey-confirm"].isEnabled)
+        capture("no-gps-saved-draft");tap(app.buttons["survey-close"]);tap(app.buttons["workspace-add"])
+        XCTAssertTrue(app.textFields["observation-title"].waitForExistence(timeout:10))
+    }
+    func testGapLineIsSavedAndConnectionsRequireReview(){
+        startSurveyFixture("gaps","Разрывы маршрута");capture("synthetic-gps-gap-labelled")
+        tap(app.buttons["track-save"]);XCTAssertFalse(app.buttons["survey-confirm"].isEnabled)
+        XCTAssertTrue(app.switches["survey-ack-gaps"].exists);tap(app.switches["survey-ack-gaps"])
+        XCTAssertTrue(app.buttons["survey-confirm"].isEnabled);capture("gap-line-review");tap(app.buttons["survey-confirm"])
+        tap(app.buttons["workspace-objects"]);XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Дорога 1")).firstMatch.exists)
+    }
+    func testLargeTextSurveyActionsAndLandscapeRemainReachable(){
+        app.terminate();app.launchArguments += ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryXXXL"]
+        app.launchEnvironment["FIELD_ATLAS_TEST_TRACK"]="jitter";app.launch();create("cemetery","Крупный текст")
+        for id in ["track-save","track-pause","track-menu","workspace-add"]{let b=app.buttons[id];XCTAssertTrue(b.isHittable);XCTAssertTrue(app.windows.firstMatch.frame.contains(b.frame));XCTAssertGreaterThanOrEqual(b.frame.height,44)}
+        capture("survey-large-text-portrait");XCUIDevice.shared.orientation = .landscapeLeft;awaitRotation(landscape:true)
+        XCTAssertTrue(app.buttons["track-save"].isHittable);XCTAssertTrue(app.buttons["workspace-add"].isHittable);capture("survey-large-text-landscape")
+        tap(app.buttons["track-save"]);XCTAssertTrue(app.buttons["survey-close"].waitForExistence(timeout:10));XCTAssertTrue(app.buttons["survey-close"].isHittable)
+        capture("survey-editor-landscape");tap(app.buttons["survey-close"])
     }
     func testCemeteryMarkersOpenTheirOwnCards(){
         create("cemetery","Метки кладбища")

@@ -50,8 +50,50 @@ struct AtlasState: Codable {
         try data.write(to:root.appendingPathComponent("state.json"),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication]);state=next
     }
     func trackURL(_ projectId:String)->URL{root.appendingPathComponent("track-"+projectId+".json")}
-    func saveTrack(_ value:TrackSnapshot,projectId:String)throws{guard !readOnly else{throw CocoaError(.fileWriteUnknown)};try encoder.encode(value).write(to:trackURL(projectId),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])}
-    func loadTrack(_ projectId:String)->TrackSnapshot?{try? JSONDecoder().decode(TrackSnapshot.self,from:Data(contentsOf:trackURL(projectId)))}
+    func saveTrack(_ value:TrackSnapshot,projectId:String)throws{
+        guard !readOnly else{throw CocoaError(.fileWriteUnknown)}
+        // Do not overwrite a recovery file that cannot be read.
+        _ = try readTrack(projectId)
+        try encoder.encode(value).write(to:trackURL(projectId),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+    }
+    func readTrack(_ projectId:String)throws->TrackSnapshot? {
+        let url=trackURL(projectId)
+        guard FileManager.default.fileExists(atPath:url.path) else{return nil}
+        let saved=try JSONDecoder().decode(TrackSnapshot.self,from:Data(contentsOf:url))
+        guard ["boundary","road","path"].contains(saved.kind),saved.points.count<=10000,
+              (saved.id==nil || UUID(uuidString:saved.id!) != nil),
+              saved.points.allSatisfy({$0.count==2 && $0.allSatisfy(\.isFinite)}),
+              saved.segments.flatMap({$0})==saved.points else{throw CocoaError(.fileReadCorruptFile)}
+        return saved
+    }
+    func loadTrack(_ projectId:String)->TrackSnapshot? {
+        do{return try readTrack(projectId)}catch{self.error="Не удалось прочитать обход. Файл сохранён; не начинайте новый обход поверх него.";return nil}
+    }
+    /// Stable record ID makes the final save retryable even if removing the recovery file fails.
+    func archiveTrack(_ snapshot:TrackSnapshot,projectId:String,title:String)throws->Observation {
+        var saved=snapshot
+        if saved.id==nil{saved.id=UUID().uuidString}
+        try saveTrack(saved,projectId:projectId)
+        let data=try encoder.encode(saved),sha=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
+        let source:AssetEntry
+        if let existing=state.assets.first(where:{$0.projectId==projectId && $0.sha256==sha}),let url=assetURL(existing.id),FileManager.default.fileExists(atPath:url.path){source=existing}
+        else{source=try saveAsset(data,projectId:projectId,mime:"application/json",extension:"json")}
+        var record=state.records.first(where:{$0.id==saved.id}) ?? Observation(projectId:projectId,kind:saved.kind)
+        record.id=saved.id!;record.title=record.title.isEmpty ? title:record.title
+        record.points=saved.points;record.segments=saved.segments;record.origin=saved.origin
+        record.status="draft";record.surveyState="draft";record.needsReview=true
+        record.locationMethod=saved.manual==true ? "manual":"gps"
+        record.surveyGapCount=max(0,saved.segments.filter{!$0.isEmpty}.count-1)
+        record.surveySourceID=source.id
+        record.sourceAssetIDs=Array(Set((record.sourceAssetIDs ?? [])+[source.id])).sorted()
+        try save(record)
+        do{try clearTrack(projectId)}catch{self.error="Обход сохранён в списке. Временная копия также оставлена для восстановления."}
+        return record
+    }
+    func surveySource(_ record:Observation)throws->TrackSnapshot? {
+        guard let id=record.surveySourceID,let url=assetURL(id) else{return nil}
+        return try JSONDecoder().decode(TrackSnapshot.self,from:Data(contentsOf:url))
+    }
     func clearTrack(_ projectId:String)throws{let file=trackURL(projectId);if FileManager.default.fileExists(atPath:file.path){try FileManager.default.removeItem(at:file)}}
     func addProject(_ project: FieldProject) throws { var next=state;next.projects.append(project);try persist(next) }
     func records(_ projectId: String) -> [Observation] { state.records.filter{$0.projectId==projectId} }

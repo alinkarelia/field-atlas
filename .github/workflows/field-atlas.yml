@@ -62,7 +62,7 @@ jobs:
       matrix:
         family: [iPhone, iPad]
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Locate project
@@ -89,7 +89,7 @@ jobs:
           mkdir -p artifacts
           xcodebuild -project ios/FieldAtlas.xcodeproj -scheme FieldAtlas -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build 2>&1 | tee artifacts/simulator-build.log
       - name: Exercise native iPhone and iPad interface
-        timeout-minutes: 25
+        timeout-minutes: 45
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -o pipefail

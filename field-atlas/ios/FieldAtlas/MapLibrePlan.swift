@@ -13,8 +13,9 @@ struct MapLibrePlan:UIViewRepresentable {
     var track:[[[Double]]]=[];var currentPosition:[Double]?=nil
     var centerRequest=UUID();var zoomRequest=0;var fitRequest=UUID()
     var selectedPlace:TerritoryPlace?=nil
+    var reviewPoints:[[Double]]=[];var selectedVertex:Int?=nil;var problemSegments:[[[Double]]]=[]
     var placing=false
-    var onPick:(([Double])->Void)?=nil;var onSite:((TerritoryPlace)->Void)?=nil
+    var onPick:(([Double])->Void)?=nil;var onVertex:((Int)->Void)?=nil;var onSite:((TerritoryPlace)->Void)?=nil
     var onRecord:((String)->Void)?=nil
     var onScale:((String)->Void)?=nil
     var onMapError:(()->Void)?=nil
@@ -55,6 +56,14 @@ struct MapLibrePlan:UIViewRepresentable {
         @objc func tap(_ gesture:UITapGestureRecognizer){
             guard gesture.state == .ended,let map else{return}
             let point=gesture.location(in:map)
+            if let onVertex=parent.onVertex {
+                let nearby=parent.reviewPoints.indices.compactMap{i->(Int,CGFloat)? in
+                    guard let c=SurveyGeography.coordinate(parent.reviewPoints[i],origin:parent.origin) else{return nil}
+                    let p=map.convert(c,toPointTo:map),distance=hypot(p.x-point.x,p.y-point.y)
+                    return distance<=24 ? (i,distance):nil
+                }.min{$0.1<$1.1}
+                if let nearby{onVertex(nearby.0);return}
+            }
             // Annotation selection has its own action; do not simultaneously place a field point.
             if !parent.placing,let hit=map.hitTest(point,with:nil),hit is MLNAnnotationView || hit.superview is MLNAnnotationView{return}
             let coordinate=map.convert(point,toCoordinateFrom:map)
@@ -118,13 +127,31 @@ struct MapLibrePlan:UIViewRepresentable {
                 guard let recordOrigin=record.origin else{continue}
                 func coordinate(_ point:[Double])->CLLocationCoordinate2D?{SurveyGeography.coordinate(point,origin:recordOrigin)}
                 if let point=record.point,let location=coordinate(point){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title.isEmpty ? "Полевой объект":record.title;a.kind="field";a.recordID=record.id;map.addAnnotation(a)}
-                for part in (record.kind=="boundary" || record.segments.isEmpty ? [record.points]:record.segments) where part.count>=2 {
+                for part in record.surveyDisplayParts where part.count>=2 {
                     var coords=part.compactMap(coordinate);guard coords.count==part.count else{continue}
-                    if record.kind=="boundary"{map.addAnnotation(MLNPolygon(coordinates:&coords,count:UInt(coords.count)))}
+                    if record.isConfirmedBoundary{map.addAnnotation(MLNPolygon(coordinates:&coords,count:UInt(coords.count)))}
+                    else if record.isSurvey && record.status != "complete"{map.addAnnotation(SurveyDraftPolyline(coordinates:&coords,count:UInt(coords.count)))}
                     else{map.addAnnotation(MLNPolyline(coordinates:&coords,count:UInt(coords.count)))}
                 }
             }
             for part in parent.track where part.count>=2{var coordinates=part.compactMap{SurveyGeography.coordinate($0,origin:parent.origin)};if coordinates.count==part.count{map.addAnnotation(MLNPolyline(coordinates:&coordinates,count:UInt(coordinates.count)))}}
+            let nonempty=parent.track.filter{!$0.isEmpty}
+            for i in nonempty.indices.dropFirst(){
+                let a=nonempty[i-1].last!,b=nonempty[i][0]
+                guard a.count==2,b.count==2,let c=SurveyGeography.coordinate([(a[0]+b[0])/2,(a[1]+b[1])/2],origin:parent.origin) else{continue}
+                let mark=TerritoryAnnotation();mark.kind="gap";mark.coordinate=c;mark.title="Разрыв \(i) · \(Int(SurveyGeometry.distance(a,b))) м";map.addAnnotation(mark)
+            }
+            for part in parent.problemSegments where part.count>=2{
+                var coordinates=part.compactMap{SurveyGeography.coordinate($0,origin:parent.origin)}
+                if coordinates.count==part.count{map.addAnnotation(SurveyProblemPolyline(coordinates:&coordinates,count:UInt(coordinates.count)))}
+            }
+            var drawn:[CGPoint]=[]
+            for i in parent.reviewPoints.indices {
+                guard let c=SurveyGeography.coordinate(parent.reviewPoints[i],origin:parent.origin) else{continue}
+                let p=map.convert(c,toPointTo:map),selected=i==parent.selectedVertex
+                guard selected || map.bounds.contains(p) && !drawn.contains(where:{hypot($0.x-p.x,$0.y-p.y)<26}) else{continue}
+                let a=TerritoryAnnotation();a.kind=selected ? "vertex-selected":"vertex";a.coordinate=c;a.title="Точка \(i+1)";a.vertexIndex=i;map.addAnnotation(a);drawn.append(p)
+            }
             if let p=parent.geographicPosition{
                 let c=CLLocationCoordinate2D(latitude:p.lat,longitude:p.lon)
                 if let radius=parent.accuracy,radius>0,radius<=10000{
@@ -149,7 +176,8 @@ struct MapLibrePlan:UIViewRepresentable {
         func mapView(_ mapView:MLNMapView,viewFor annotation:MLNAnnotation)->MLNAnnotationView? {
             guard let item=annotation as? TerritoryAnnotation else{return nil}
             let view=MLNAnnotationView(reuseIdentifier:nil),label=UILabel()
-            if item.kind=="town"{label.text=item.title;label.font = .systemFont(ofSize:11,weight:.semibold);label.textColor = .darkGray;label.backgroundColor=UIColor.white.withAlphaComponent(0.78);label.sizeToFit();view.frame=CGRect(x:0,y:0,width:label.bounds.width+8,height:22);label.frame=view.bounds.insetBy(dx:4,dy:2);view.isUserInteractionEnabled=false}
+            if item.kind=="town" || item.kind=="gap"{label.text=item.title;label.font = .systemFont(ofSize:11,weight:.semibold);label.textColor = item.kind=="gap" ? .systemRed:.darkGray;label.backgroundColor=UIColor.white.withAlphaComponent(0.9);label.sizeToFit();view.frame=CGRect(x:0,y:0,width:label.bounds.width+8,height:22);label.frame=view.bounds.insetBy(dx:4,dy:2);view.isUserInteractionEnabled=false}
+            else if let index=item.vertexIndex{view.frame=CGRect(x:0,y:0,width:30,height:30);view.backgroundColor=item.kind=="vertex-selected" ? .systemBlue:.white;view.layer.cornerRadius=15;view.layer.borderWidth=2;view.layer.borderColor=UIColor.systemOrange.cgColor;label.text="\(index+1)";label.font = .systemFont(ofSize:10,weight:.semibold);label.textColor=item.kind=="vertex-selected" ? .white:.darkGray;label.textAlignment = .center;label.frame=view.bounds}
             else{view.frame=CGRect(x:0,y:0,width:32,height:32);view.backgroundColor=item.kind=="gps" ? .systemBlue:item.kind=="field" ? .systemOrange:UIColor(red:0.16,green:0.35,blue:0.28,alpha:1);view.layer.cornerRadius=16;view.layer.borderColor=UIColor.white.cgColor;view.layer.borderWidth=2;label.text=item.kind=="gps" ? "●":item.kind=="field" ? "+":"•";label.textColor = .white;label.textAlignment = .center;label.frame=view.bounds}
             view.addSubview(label);view.isAccessibilityElement=item.kind != "town";view.accessibilityLabel=item.title;return view
         }
@@ -158,7 +186,7 @@ struct MapLibrePlan:UIViewRepresentable {
             if let id=item.siteID,let p=parent.catalog?.places.first(where:{$0.id==id}){parent.onSite?(p)}
             else if let id=item.recordID{parent.onRecord?(id)}
         }
-        func mapView(_ mapView:MLNMapView,strokeColorForShapeAnnotation annotation:MLNShape)->UIColor{annotation is GPSAccuracyPolygon ? UIColor.systemBlue.withAlphaComponent(0.4):UIColor(red:0.05,green:0.4,blue:0.28,alpha:1)}
+        func mapView(_ mapView:MLNMapView,strokeColorForShapeAnnotation annotation:MLNShape)->UIColor{annotation is SurveyProblemPolyline ? .systemRed:annotation is SurveyDraftPolyline ? .systemOrange:annotation is GPSAccuracyPolygon ? UIColor.systemBlue.withAlphaComponent(0.4):UIColor(red:0.05,green:0.4,blue:0.28,alpha:1)}
         func mapView(_ mapView:MLNMapView,lineWidthForPolylineAnnotation annotation:MLNPolyline)->CGFloat{4}
         func mapView(_ mapView:MLNMapView,fillColorForPolygonAnnotation annotation:MLNPolygon)->UIColor{annotation is GPSAccuracyPolygon ? UIColor.systemBlue.withAlphaComponent(0.12):UIColor(red:0.25,green:0.5,blue:0.3,alpha:0.22)}
     }
@@ -167,8 +195,10 @@ final class SurveyMapView:MLNMapView {
     var onLayout:((MLNMapView)->Void)?
     override func layoutSubviews(){super.layoutSubviews();onLayout?(self)}
 }
-final class TerritoryAnnotation:MLNPointAnnotation {var kind="site";var siteID:String?;var recordID:String?}
+final class TerritoryAnnotation:MLNPointAnnotation {var kind="site";var siteID:String?;var recordID:String?;var vertexIndex:Int?}
 final class GPSAccuracyPolygon:MLNPolygon {}
+final class SurveyDraftPolyline:MLNPolyline {}
+final class SurveyProblemPolyline:MLNPolyline {}
 
 enum SurveyGeography {
     static func coordinate(_ point:[Double],origin:GeoOrigin?)->CLLocationCoordinate2D? {

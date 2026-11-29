@@ -26,10 +26,11 @@ import FieldCore
     func testPoorGPSDoesNotInventTrackPoints(){
         let recorder=LocationRecorder();recorder.origin=GeoOrigin(lat:59,lon:30);recorder.recording=true
         let manager=CLLocationManager()
-        recorder.locationManager(manager,didUpdateLocations:[fix(lat:59,lon:30)])
-        recorder.locationManager(manager,didUpdateLocations:[fix(lat:59.01,lon:30,accuracy:80)])
+        let now=Date()
+        recorder.locationManager(manager,didUpdateLocations:[fix(lat:59,lon:30,time:now.addingTimeInterval(-6))])
+        recorder.locationManager(manager,didUpdateLocations:[fix(lat:59.01,lon:30,accuracy:80,time:now.addingTimeInterval(-4))])
         XCTAssertEqual(recorder.points.count,1);XCTAssertTrue(recorder.needsReview)
-        recorder.locationManager(manager,didUpdateLocations:[fix(lat:59.0001,lon:30)])
+        recorder.locationManager(manager,didUpdateLocations:[fix(lat:59.0001,lon:30,time:now.addingTimeInterval(-2))])
         XCTAssertEqual(recorder.segments.count,2)
     }
     func testRequiredMarkerKindsHaveDistinctStableIdentifiers(){
@@ -45,5 +46,5 @@ import FieldCore
         XCTAssertNil(SurveyGeography.coordinate([.nan,0],origin:origin))
         XCTAssertNil(SurveyGeography.coordinate([0],origin:origin))
     }
-    private func fix(lat:Double,lon:Double,accuracy:Double=3)->CLLocation{CLLocation(coordinate:CLLocationCoordinate2D(latitude:lat,longitude:lon),altitude:0,horizontalAccuracy:accuracy,verticalAccuracy:5,timestamp:Date())}
+    private func fix(lat:Double,lon:Double,accuracy:Double=3,time:Date=Date())->CLLocation{CLLocation(coordinate:CLLocationCoordinate2D(latitude:lat,longitude:lon),altitude:0,horizontalAccuracy:accuracy,verticalAccuracy:5,timestamp:time)}
 }

@@ -34,6 +34,7 @@ public struct Observation: Codable, Identifiable, Equatable {
     public var measuredArea:Double?;public var footprint:[[Double]]=[];public var measurementFrameId:String?
     public var roomPlan:RoomPlanDocument?;public var roomPlanSourceId:String?;public var roomPlanAssetId:String?;public var roomPlanStructureId:String?;public var roomPlanModelId:String?
     public var fieldMissionID:String?;public var sourceAssetIDs:[String]?
+    public var surveyState:String?;public var surveySourceID:String?;public var surveyGapCount:Int?;public var surveyTolerance:Double?
     public var needsReview=false; public var origin: GeoOrigin?; public var serverVersion=0; public var localRevision=0; public var dirty=true
     public var entityID:String?;public var parentEntityID:String?;public var localNumber:String?
     public var burialKind:String?;public var totalMinimum:Int?;public var totalMaximum:Int?;public var unidentifiedCount:Int?;public var countSource:String?
