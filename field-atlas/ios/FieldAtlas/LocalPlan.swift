@@ -6,6 +6,10 @@ struct LocalPlan: View {
     var track: [[[Double]]] = []
     var currentPosition:[Double]?=nil
     var centerRequest=UUID()
+    var reviewPoints:[[Double]]=[]
+    var selectedVertex:Int?=nil
+    var problemSegments:[[[Double]]]=[]
+    var controlsTopInset:CGFloat=132
     var onPick: ([Double]) -> Void
     @State private var viewport=PlanViewport()
     @GestureState private var translation=CGSize.zero
@@ -52,15 +56,15 @@ struct LocalPlan: View {
                     Text("Клетка: \(step.formatted(.number.precision(.fractionLength(0...2)))) м")
                         .font(.caption2).padding(6).background(.regularMaterial,in:RoundedRectangle(cornerRadius:6))
                         .accessibilityIdentifier("map-scale")
-                }.padding(.leading,16).padding(.top,132)
+                }.padding(.leading,16).padding(.top,controlsTopInset)
             }.onAppear { fit(proxy.size) }
-            .onChange(of:centerRequest){_,_ in if let currentPosition{viewport.fit([currentPosition],width:proxy.size.width,height:proxy.size.height)}}
+            .onChange(of:centerRequest){_,_ in if let currentPosition{viewport.fit([currentPosition],width:proxy.size.width,height:proxy.size.height)}else{fit(proxy.size)}}
             .onChange(of:currentPosition){old,new in if old==nil,let new{viewport.fit([new],width:proxy.size.width,height:proxy.size.height)}}
         }
     }
     private func fit(_ size: CGSize) {
         if surveyPoints.isEmpty { viewport=PlanViewport() }
-        else { viewport.fit(surveyPoints,width:max(80,size.width-80),height:max(80,size.height-320)) }
+        else { viewport.fit(surveyPoints,width:max(80,size.width-80),height:max(80,size.height-min(320,size.height*0.35))) }
     }
     private func control(_ label:String,_ symbol:String,_ id:String,action:@escaping()->Void)->some View {
         Button(action:action) { Image(systemName:symbol).frame(width:48,height:48) }
@@ -111,6 +115,20 @@ struct LocalPlan: View {
         for value in track.flatMap({$0}) where value.count==2 {
             let p=point(value)
             context.fill(Path(ellipseIn:CGRect(x:p.x-4,y:p.y-4,width:8,height:8)),with:.color(Palette.green))
+        }
+        for segment in problemSegments where segment.count>=2 {
+            var path=Path();path.addLines(segment.filter{$0.count==2}.map(point))
+            context.stroke(path,with:.color(.red),lineWidth:4)
+        }
+        var drawn:[CGPoint]=[]
+        for i in reviewPoints.indices where reviewPoints[i].count==2 {
+            let p=point(reviewPoints[i]),selected=i==selectedVertex
+            guard selected || !drawn.contains(where:{hypot($0.x-p.x,$0.y-p.y)<20}) else{continue}
+            let radius:CGFloat=selected ? 15:5
+            let dot=Path(ellipseIn:CGRect(x:p.x-radius,y:p.y-radius,width:radius*2,height:radius*2))
+            context.fill(dot,with:.color(selected ? .blue:.white));context.stroke(dot,with:.color(.orange),lineWidth:2)
+            if selected{context.draw(Text("\(i+1)").font(.system(size:10,weight:.semibold)).foregroundStyle(.white),at:p)}
+            drawn.append(p)
         }
     }
 }

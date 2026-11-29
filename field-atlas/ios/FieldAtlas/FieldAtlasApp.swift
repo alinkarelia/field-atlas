@@ -82,13 +82,19 @@ struct TransferView:View {
             WebsiteWorkLocationSection()
             PersonalFieldTransferSection(project:project)
             SiteTransferSection(project:project)
+            #if DEBUG
             Section("Локальная песочница · дополнительно"){TextField("https://…",text:$serverURL).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL);Text("Для разработки и испытаний собственного сервера. Передача на сайт находится выше и не требует ввода адреса.").font(.footnote)}
             Section("На устройстве"){LabeledContent("Изменений карточек",value:String(store.state.outbox.count));LabeledContent("Файлов к отправке",value:String(store.state.assets.filter{!$0.uploaded}.count));Text(sync.message).font(.footnote);if sync.busy{ProgressView(value:sync.progress)}}
             Section{Button("Передать в песочницу"){Task{await sync.synchronize(store)}}.disabled(sync.busy||serverURL.isEmpty);if let project{Button("Собрать фрагменты в песочнице"){Task{await sync.assemble(project:project,store:store)}}.disabled(sync.busy||serverURL.isEmpty)}}
             if let job=sync.assemblyJob,["queued","running","cancelling"].contains(job.state),job.projectId==project?.id{Section{Button("Остановить сборку"){Task{await sync.cancelAssembly()}}.disabled(job.state=="cancelling")}}
             if let a=sync.assembly,a.projectId==project?.id{Section("Результат сборки"){LabeledContent("Совмещено",value:String(a.registered.count));ForEach(a.pending,id:\.id){item in Text(item.reason).foregroundStyle(.orange)}}}
             if store.state.outbox.contains(where:{$0.state=="conflict"}){Section("Требуют проверки"){ForEach(store.state.outbox.filter{$0.state=="conflict"}){m in VStack(alignment:.leading){Text(m.record.title);Text(m.error ?? "Конфликт версии").font(.caption).foregroundStyle(.secondary)}}}}
-            Section{Text("Передача возобновляется после следующего запуска. Исходные файлы не удаляются автоматически и доступны в приложении «Файлы».").font(.footnote)}
-        }.navigationTitle("Передача").task{if let project{await sync.resumeAssembly(project:project)}}.toolbar{ToolbarItem(placement:.confirmationAction){Button("Готово"){dismiss()}}}.sheet(isPresented:$showAccount){WebsiteAccountView()}}
+            #endif
+            Section{Text("Если связь пропала, повторно нажмите передачу нужного проекта. Исходные файлы остаются на устройстве и доступны в приложении «Файлы».").font(.footnote)}
+        }.navigationTitle("Передача").task{
+            #if DEBUG
+            if let project{await sync.resumeAssembly(project:project)}
+            #endif
+        }.toolbar{ToolbarItem(placement:.confirmationAction){Button("Готово"){dismiss()}}}.sheet(isPresented:$showAccount){WebsiteAccountView()}}
     }
 }

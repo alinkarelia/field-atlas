@@ -2,6 +2,22 @@ import XCTest
 @testable import FieldCore
 
 final class SurveyGeometryTests:XCTestCase {
+    func testTenThousandPointPerimeterRemainsInteractive(){
+        let points=(0..<10000).map{i->[Double] in let angle=Double(i)*2 * Double.pi/10000;return [1000*cos(angle),1000*sin(angle)]}
+        let start=Date(),result=SurveyGeometry.analyze(points,closed:true)
+        XCTAssertTrue(result.canConfirm);XCTAssertEqual(result.points.count,10000)
+        XCTAssertLessThan(Date().timeIntervalSince(start),3,"Long field walks must not freeze geometry review")
+        XCTAssertEqual(result.area ?? 0,Double.pi*1_000_000,accuracy:1)
+    }
+    func testSpatialIndexAgreesWithExhaustiveGeometryForManyContours(){
+        var seed:UInt64=72941
+        func random()->Double{seed=seed &* 6364136223846793005 &+ 1;return Double(seed>>32)/Double(UInt32.max)}
+        for count in 3...40 {
+            var points=(0..<count).map{i->[Double] in let angle=Double(i)*2 * Double.pi/Double(count),radius=30+random()*20;return [radius*cos(angle),radius*sin(angle)]}
+            XCTAssertEqual(SurveyGeometry.analyze(points,closed:true).canConfirm,Geometry.validPolygon(points))
+            if count>3{points.swapAt(1,count-1);XCTAssertEqual(SurveyGeometry.analyze(points,closed:true).canConfirm,Geometry.validPolygon(points))}
+        }
+    }
     func testExactClosingFixAndConsecutiveDuplicatesAreRepresentationNotInvalidity(){
         let p=[[0.0,0],[10,0],[10,0],[10,10],[0,10],[0,0]]
         let result=SurveyGeometry.analyze(p,closed:true)

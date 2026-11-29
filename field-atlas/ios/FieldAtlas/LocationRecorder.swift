@@ -27,7 +27,15 @@ struct TrackSnapshot:Codable,Equatable {
     private let manager=CLLocationManager()
     private var last:CLLocation?;private var lastReceived:Date?;private var breakNext=false
     override init(){
-        super.init();manager.delegate=self;manager.desiredAccuracy=kCLLocationAccuracyBest
+        super.init()
+        #if DEBUG
+        // Deterministic UI/unit fixtures feed receive() directly. Simulator
+        // permission callbacks must not overwrite their supplied GPS status.
+        if ProcessInfo.processInfo.environment["FIELD_ATLAS_TEST_SESSION"]==nil{manager.delegate=self}
+        #else
+        manager.delegate=self
+        #endif
+        manager.desiredAccuracy=kCLLocationAccuracyBest
         manager.distanceFilter=0.7;manager.activityType = .fitness;manager.pausesLocationUpdatesAutomatically=false
         authorization=manager.authorizationStatus
     }
@@ -95,7 +103,9 @@ struct TrackSnapshot:Codable,Equatable {
         guard !points.isEmpty else{return};points.removeLast()
         while segments.last?.isEmpty == true{segments.removeLast()}
         if !segments.isEmpty{segments[segments.count-1].removeLast()}
-        last=nil;needsReview=true;trackChanged?()
+        // Undo changes the drawn line, not the last trustworthy GPS fix.
+        // Keeping it prevents a subsequent GPS jump from bypassing validation.
+        needsReview=true;trackChanged?()
     }
     func stop(){recording=false;manager.allowsBackgroundLocationUpdates=false}
     func refreshAge(now:Date=Date()){
@@ -141,10 +151,13 @@ struct TrackSnapshot:Codable,Equatable {
                 evidence(value,"jump");markGap("Скачок GPS отклонён");message="Скачок GPS отклонён · ждём устойчивую позицию";positionTime=nil;return
             }
             if dt>15{markGap("Был перерыв в координатах")}
-            if distance<0.7 && !breakNext{evidence(value,"stationary");return}
         }
+        // Fresh stationary fixes still prove continuity. Sampling distance is
+        // measured from the last drawn point so slow movement accumulates.
+        last=value
+        if let drawn=points.last,SurveyGeometry.distance(drawn,position)<0.7 && !breakNext{evidence(value,"stationary");return}
         if breakNext || segments.isEmpty{segments.append([]);breakNext=false}
-        segments[segments.count-1].append(position);points.append(position);last=value;gapReason=nil
+        segments[segments.count-1].append(position);points.append(position);gapReason=nil
         evidence(value,"accepted");trackChanged?()
     }
 }

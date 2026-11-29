@@ -12,11 +12,13 @@ struct PersonalPackageProgress:Decodable {
     @Published private(set) var progress=0.0
     @Published private(set) var message="Карточки и оригиналы сохранятся в вашем личном разделе сайта. Задание не требуется."
     @Published private(set) var receiptURL:URL?
+    @Published private(set) var destinationProjectID:String?
+    @Published private(set) var destinationOwnerID:String?
     private var operation:Task<Void,Never>?
     private var owner:String?
     func cancel(){operation?.cancel()}
     func start(project:FieldProject,store:AppStore,account:WebsiteAccount){
-        guard !busy else{return};busy=true;progress=0;receiptURL=nil
+        guard !busy else{return};destinationProjectID=project.id;destinationOwnerID=account.context?.user.id;busy=true;progress=0;receiptURL=nil
         operation=Task{defer{busy=false;operation=nil;owner=nil};do{try await send(project,store:store,account:account)}catch is CancellationError{message="Передача приостановлена. Можно продолжить с принятой части."}catch{message=error.localizedDescription+" Исходники сохранены на устройстве."}}
     }
     private func request(_ path:String,method:String="GET",body:Data?=nil,binary:Bool=false,account:WebsiteAccount)async throws->Data{
@@ -92,12 +94,13 @@ struct PersonalFieldTransferSection:View {
     let project:FieldProject?
     var body:some View{Section("Свой проект · без задания"){
         if let project{
+            let matches=transfer.destinationProjectID==project.id && transfer.destinationOwnerID==account.context?.user.id && account.context != nil
             Text(project.title).font(.headline)
-            Text(transfer.message).font(.footnote).accessibilityIdentifier("personal-transfer-status")
+            Text(matches ? transfer.message:transfer.busy ? "Сейчас передаётся другой проект. Дождитесь завершения или откройте его экран передачи.":"Карточки и оригиналы сохранятся в вашем личном разделе сайта. Задание не требуется.").font(.footnote).accessibilityIdentifier("personal-transfer-status")
             if account.context != nil{Button("Отправить свой проект"){transfer.start(project:project,store:store,account:account)}.disabled(transfer.busy || project.synthetic).accessibilityIdentifier("personal-transfer-start")}
             else{Text("Войдите в учётную запись сайта выше. Назначение от руководителя не требуется.").font(.footnote)}
-            if transfer.busy{ProgressView(value:transfer.progress);Button("Приостановить"){transfer.cancel()}}
-            if let url=transfer.receiptURL{Link("Открыть принятый проект на сайте",destination:url)}
+            if matches && transfer.busy{ProgressView(value:transfer.progress);Button("Приостановить"){transfer.cancel()}}
+            if matches,let url=transfer.receiptURL{Link("Открыть принятый проект на сайте",destination:url)}
         }else{Text("Откройте свой проект и нажмите кнопку передачи. Задание для самостоятельной работы не требуется.")}
         Link("Мои полевые проекты на сайте",destination:URL(string:"https://archiverf.ru/static/fieldwork/index.html")!)
     }}

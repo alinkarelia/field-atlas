@@ -43,12 +43,15 @@ enum SiteTransferError: LocalizedError {
     @Published var busy = false
     @Published var progress = 0.0
     @Published var message = "Выберите задание сайта для этого проекта."
+    @Published private(set) var destinationProjectID:String?
+    @Published private(set) var destinationOwnerID:String?
     private var operation: Task<Void, Never>?
     private var expectedOwner: String?
 
     func cancel() { operation?.cancel() }
     func start(project: FieldProject, taskID: String, store: AppStore, account: WebsiteAccount) {
         guard !busy else { return }
+        destinationProjectID=project.id;destinationOwnerID=account.context?.user.id
         busy = true
         operation = Task {
             defer { busy = false; operation = nil; expectedOwner = nil }
@@ -216,9 +219,10 @@ struct SiteTransferSection: View {
                         .disabled(taskID.isEmpty || !share || transfer.busy).accessibilityIdentifier("site-transfer-start")
                 } else { Text("Войдите через учётную запись сайта, затем выберите задание.") }
             } else { Text("Откройте нужный проект и выберите «Передача», чтобы связать материалы с заданием.") }
-            Text(transfer.message).font(.footnote).accessibilityIdentifier("site-transfer-status")
-            if transfer.busy { ProgressView(value: transfer.progress); Button("Приостановить передачу") { transfer.cancel() } }
-            Text("Файлы отправляются частями по 1 МБ. Подтверждение сайта сохраняется отдельно от тестовой песочницы.").font(.caption).foregroundStyle(.secondary)
+            let matches=transfer.destinationProjectID==project?.id && transfer.destinationOwnerID==account.context?.user.id && account.context != nil
+            Text(matches ? transfer.message:transfer.busy ? "Сейчас передаётся другой проект.":"Выберите задание и подтвердите передачу его участникам.").font(.footnote).accessibilityIdentifier("site-transfer-status")
+            if matches && transfer.busy { ProgressView(value: transfer.progress); Button("Приостановить передачу") { transfer.cancel() } }
+            Text("Файлы отправляются частями. При обрыве связи можно повторить передачу: уже принятые части сохраняются.").font(.caption).foregroundStyle(.secondary)
         }.task { await account.refresh() }
     }
 }

@@ -40,6 +40,7 @@ struct WorkspaceView:View {
     @State private var showAssistant=false
     @State private var showMissions=false
     @State private var showTrackOptions=false
+    @State private var showTrackMenu=false
     @State private var requestedTrack="boundary"
     @State private var recordFilter="all"
     @State private var reviewingSurvey:Observation?
@@ -54,7 +55,7 @@ struct WorkspaceView:View {
     private func trackTitle(_ kind:String)->String{kind=="boundary" ? "Граница":kind=="road" ? "Дорога":"Тропинка"}
     var body:some View {
         ZStack(alignment:.top) {
-            if showGeo && project.type.outdoor {MapLibrePlan(records:records,origin:store.state.origins[project.id],catalog:territory.catalog,mapURL:territory.mapURL,basemapStyleURL:maps.styleURL,geographicPosition:location.visiblePosition,accuracy:location.accuracy,focus:mapFocus,focusZoom:mapFocusZoom,focusBounds:mapFocusBounds,track:location.segments,currentPosition:location.freshPosition,centerRequest:centerRequest,zoomRequest:geoZoom,fitRequest:geoFit,selectedPlace:selectedPlace,placing:busyMap,onPick:selectGeographic,onSite:{sitePlace=$0},onRecord:{id in editing=objects.first{$0.id==id}},onScale:{if geoScale != $0{geoScale=$0}},onMapError:{maps.mapFailed()},onMapCenter:{maps.updateContext($0)}).ignoresSafeArea(edges:.bottom)}
+            if showGeo && project.type.outdoor {MapLibrePlan(records:records,origin:store.state.origins[project.id],catalog:territory.catalog,mapURL:territory.mapURL,basemapStyleURL:maps.styleURL,geographicPosition:location.visiblePosition,accuracy:location.accuracy,focus:mapFocus,focusZoom:mapFocusZoom,focusBounds:mapFocusBounds,track:location.segments,currentPosition:location.freshPosition,centerRequest:centerRequest,zoomRequest:geoZoom,fitRequest:geoFit,selectedPlace:selectedPlace,placing:busyMap,onPick:selectGeographic,onSite:{sitePlace=$0},onRecord:{id in if let record=records.first(where:{$0.id==id}){if record.isSurvey{reviewingSurvey=record}else{editing=record}}},onScale:{if geoScale != $0{geoScale=$0}},onMapError:{maps.mapFailed()},onMapCenter:{maps.updateContext($0)}).ignoresSafeArea(edges:.bottom)}
             else{LocalPlan(records:records,track:location.segments,currentPosition:location.freshPosition,centerRequest:centerRequest,onPick:selectPoint).ignoresSafeArea(edges:.bottom)}
             VStack(spacing:8) {
                 header
@@ -75,6 +76,12 @@ struct WorkspaceView:View {
         .onChange(of:phase){_,p in if p == .background{saveTrack();if trackKind==nil || location.manual || location.paused{location.stopLocation()}}else if p == .active,project.type.outdoor{location.locate()}}
         .onChange(of:location.position){_,_ in if markerGPS,let p=location.freshPosition{saveMarker(p,gps:true)}}
         .alert("Отменить текущий обход?",isPresented:$confirmDiscard){Button("Удалить незавершённый обход",role:.destructive){do{try store.clearTrack(project.id);location.stop();location.points=[];location.segments=[];trackKind=nil;notice="Незавершённый обход удалён"}catch{notice=error.localizedDescription}};Button("Продолжить",role:.cancel){}}message:{Text("Сохранённые границы, дороги и карточки останутся.")}
+        .confirmationDialog("Действия с обходом",isPresented:$showTrackMenu,titleVisibility:.visible){
+            Button("Убрать последнюю точку"){location.undo()}.disabled(location.points.isEmpty).accessibilityIdentifier("track-undo")
+            Button("Сохранить и свернуть"){_ = prepareWork()}
+            Button("Удалить незавершённый обход",role:.destructive){confirmDiscard=true}.accessibilityIdentifier("track-discard")
+            Button("К обходу",role:.cancel){}
+        }
         .fullScreenCover(item:$editing){record in ObservationWizard(project:project,initial:record,onPick:{value in pendingPoint=value;editing=nil;showGeo=project.type.outdoor;notice=nil})}
         .fullScreenCover(isPresented:$showList){recordsView}
         .fullScreenCover(isPresented:$showScanReview){ScanReviewScreen(project:project)}
@@ -91,7 +98,17 @@ struct WorkspaceView:View {
         .sheet(isPresented:$showTools){toolsView}
         .sheet(isPresented:$showTrackOptions){trackOptions}
     }
-    private var geoControls:some View {
+    @ViewBuilder private var geoControls:some View {
+        if compact {
+            HStack(spacing:4){
+                if !busyMap{Text(geoScale).font(.caption2).lineLimit(1).accessibilityIdentifier("map-scale")}
+                Spacer(minLength:4)
+                Button{mapFocus=nil;mapFocusBounds=nil;location.locate();centerRequest=UUID()}label:{Image(systemName:"location").frame(width:44,height:44)}.accessibilityLabel("Моё положение").accessibilityIdentifier("map-locate")
+                Button{geoZoom+=1}label:{Image(systemName:"plus").frame(width:44,height:44)}.accessibilityLabel("Приблизить").accessibilityIdentifier("map-zoom-in")
+                Button{geoZoom-=1}label:{Image(systemName:"minus").frame(width:44,height:44)}.accessibilityLabel("Отдалить").accessibilityIdentifier("map-zoom-out")
+                Button{mapFocusBounds=nil;mapFocus=nil;geoFit=UUID()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:44,height:44)}.accessibilityLabel("Показать весь план").accessibilityIdentifier("map-fit")
+            }.padding(.horizontal,12).background(.regularMaterial,in:Capsule()).padding(.horizontal,16)
+        }else{
         HStack(alignment:.top){
             if !busyMap {VStack(alignment:.leading,spacing:4){Button{showTerritory=true}label:{Label("Карта и места",systemImage:"map").font(.subheadline).padding(12).background(.regularMaterial,in:Capsule())}.accessibilityIdentifier("workspace-territory")
                 Button{showMaps=true}label:{Label(maps.activeMapName+(maps.offlineReady ? " · офлайн":" · сеть"),systemImage:"arrow.down.circle").font(.caption2).padding(8).background(.regularMaterial,in:Capsule())}.accessibilityIdentifier("workspace-map-downloads")
@@ -101,6 +118,7 @@ struct WorkspaceView:View {
             Spacer()
             VStack(spacing:4){Button{geoZoom+=1}label:{Image(systemName:"plus").frame(width:44,height:44)}.accessibilityLabel("Приблизить").accessibilityIdentifier("map-zoom-in");Button{geoZoom-=1}label:{Image(systemName:"minus").frame(width:44,height:44)}.accessibilityLabel("Отдалить").accessibilityIdentifier("map-zoom-out");Button{mapFocusBounds=nil;mapFocus=nil;geoFit=UUID()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:44,height:44)}.accessibilityLabel("Показать весь план").accessibilityIdentifier("map-fit")}.background(.regularMaterial,in:Capsule())
         }.overlay(alignment:.bottomLeading){if !busyMap{Text(geoScale).font(.caption2).padding(6).background(.regularMaterial,in:Capsule()).offset(y:28).allowsHitTesting(false).accessibilityIdentifier("map-scale")}}.padding(.horizontal,16)
+        }
     }
     private func selectGeographic(_ coordinate:[Double]){
         guard TerritoryCatalog.validCoordinate(coordinate)else{return}
@@ -144,7 +162,7 @@ struct WorkspaceView:View {
             }
             HStack(spacing:8){
                 if !location.manual{Button{location.pause()}label:{Image(systemName:location.paused ? "play.fill":"pause.fill").frame(width:44,height:44)}.buttonStyle(.bordered).accessibilityLabel(location.paused ? "Продолжить запись":"Пауза записи").accessibilityIdentifier("track-pause")}
-                Menu{Button("Убрать последнюю точку"){location.undo()}.disabled(location.points.isEmpty).accessibilityIdentifier("track-undo");Button("Сохранить и свернуть"){_ = prepareWork()};Button("Удалить незавершённый обход",role:.destructive){confirmDiscard=true}.accessibilityIdentifier("track-discard")}label:{Image(systemName:"ellipsis").frame(width:44,height:44)}.accessibilityLabel("Действия с обходом").accessibilityIdentifier("track-menu")
+                Button{showTrackMenu=true}label:{Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("Действия с обходом").accessibilityIdentifier("track-menu")
                 Button{finishTrack()}label:{Text("Сохранить").font(.headline).lineLimit(1).frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.borderedProminent).accessibilityIdentifier("track-save")
             }
         }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)).padding(.horizontal,12)
@@ -157,6 +175,11 @@ struct WorkspaceView:View {
     }
     private var toolsView:some View {
         NavigationStack{List{
+            if recoveryFailed{Section("Восстановление обхода"){
+                Text("Повреждённый временный файл не перезаписан. Можно сохранить его в «Файлы» для восстановления и затем начать другой обход.").font(.footnote)
+                ShareLink(item:store.trackURL(project.id)){Label("Сохранить исходный файл",systemImage:"square.and.arrow.up")}
+                Button("Сохранить резервную копию и разблокировать обход"){do{_ = try store.preserveUnreadableTrack(project.id);recoveryFailed=false;notice="Исходный файл оставлен в папке Recovery приложения. Можно начать новый обход."}catch{notice=error.localizedDescription}}
+            }}
             if project.type.outdoor{Section("1 · Территория и пути"){
                 SurveyAction(title:"Обойти границу",detail:"Замкнутый полигон кладбища или участка",symbol:"point.topleft.down.curvedto.point.bottomright.up"){openTrack("boundary")}
                 SurveyAction(title:"Записать дорогу",detail:"Пройти по дороге с записью GPS",symbol:"road.lanes"){openTrack("road")}

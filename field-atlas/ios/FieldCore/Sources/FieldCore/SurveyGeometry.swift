@@ -35,6 +35,7 @@ public enum SurveyGeometry {
     public static func analyze(_ input:[[Double]],closed:Bool)->SurveyAnalysis {
         let p=normalized(input,closed:closed)
         var issues:[SurveyProblem]=[]
+        guard p.count<=10000 else{return SurveyAnalysis(points:p,problems:[.init("limit","Слишком длинный контур. Разделите его на части; исходник сохранён.")],isBoundary:closed)}
         guard p.allSatisfy({$0.count==2 && $0.allSatisfy(\.isFinite) && $0.allSatisfy({abs($0)<=20_000_000})}) else {
             return SurveyAnalysis(points:p,problems:[.init("coordinates","Есть повреждённая координата. Исходник сохранён.")],isBoundary:closed)
         }
@@ -43,21 +44,57 @@ public enum SurveyGeometry {
         }
         if closed {
             let count=p.count
+            let boxes=p.indices.map{EdgeBounds(p[$0],p[($0+1)%count])}
+            let index=EdgeIndex(Array(p.indices),boxes:boxes)
             for i in 0..<count {
                 let n=(i+1)%count
                 if distance(p[i],p[n])<0.05 { issues.append(.init("short-\(i)","Две соседние точки почти совпадают.",edges:[i])) }
-                for j in (i+1)..<count where j != n && !(i==0 && j==count-1) {
+                _ = index.visit(boxes[i]) { j in
+                    guard j>i,j != n,!(i==0 && j==count-1) else{return true}
                     let k=(j+1)%count
                     if intersects(p[i],p[n],p[j],p[k]) {
                         issues.append(.init("cross-\(i)-\(j)","Пересечение у участков \(i+1) и \(j+1).",edges:[i,j]))
-                        if issues.count>=24 { break }
                     }
+                    return issues.count<24
                 }
                 if issues.count>=24 { break }
             }
             if Geometry.area(p)<=0.1 { issues.append(.init("area","Точки пока не образуют площадь.")) }
         }
         return SurveyAnalysis(points:p,problems:issues,isBoundary:closed)
+    }
+    private struct EdgeBounds {
+        let lowX:Double,highX:Double,lowY:Double,highY:Double
+        init(_ a:[Double],_ b:[Double]){lowX=min(a[0],b[0]);highX=max(a[0],b[0]);lowY=min(a[1],b[1]);highY=max(a[1],b[1])}
+        init(_ indices:[Int],boxes:[EdgeBounds]){
+            lowX=indices.map{boxes[$0].lowX}.min()!;highX=indices.map{boxes[$0].highX}.max()!
+            lowY=indices.map{boxes[$0].lowY}.min()!;highY=indices.map{boxes[$0].highY}.max()!
+        }
+        func overlaps(_ b:EdgeBounds)->Bool{lowX<=b.highX+1e-8 && b.lowX<=highX+1e-8 && lowY<=b.highY+1e-8 && b.lowY<=highY+1e-8}
+    }
+    /// Bounding-box hierarchy avoids testing every pair of edges on long walks.
+    /// It only prunes disjoint boxes; the exact crossing predicate is unchanged.
+    private final class EdgeIndex {
+        let bounds:EdgeBounds
+        let edges:[Int]
+        let left:EdgeIndex?,right:EdgeIndex?
+        init(_ indices:[Int],boxes:[EdgeBounds]){
+            let box=EdgeBounds(indices,boxes:boxes);bounds=box
+            if indices.count<=8{edges=indices;left=nil;right=nil}
+            else{
+                edges=[];let x=box.highX-box.lowX>=box.highY-box.lowY
+                let sorted=indices.sorted{a,b in x ? boxes[a].lowX+boxes[a].highX<boxes[b].lowX+boxes[b].highX:boxes[a].lowY+boxes[a].highY<boxes[b].lowY+boxes[b].highY}
+                let middle=sorted.count/2
+                left=EdgeIndex(Array(sorted[..<middle]),boxes:boxes);right=EdgeIndex(Array(sorted[middle...]),boxes:boxes)
+            }
+        }
+        func visit(_ box:EdgeBounds,_ body:(Int)->Bool)->Bool{
+            guard bounds.overlaps(box) else{return true}
+            for edge in edges{if !body(edge){return false}}
+            if let left,!left.visit(box,body){return false}
+            if let right,!right.visit(box,body){return false}
+            return true
+        }
     }
     private static func intersects(_ a:[Double],_ b:[Double],_ c:[Double],_ d:[Double])->Bool {
         let e=1e-8

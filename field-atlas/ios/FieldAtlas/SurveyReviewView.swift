@@ -32,9 +32,13 @@ struct SurveyReviewView:View {
     private var gapCount:Int{draft.surveyGapCount ?? max(0,draft.segments.filter{!$0.isEmpty}.count-1)}
     private var closingDistance:Double{guard closed,draft.points.count>2 else{return 0};return SurveyGeometry.distance(draft.points[0],draft.points.last!)}
     private var requiresAcknowledgment:Bool{gapCount>0 || (closed && draft.locationMethod=="gps" && closingDistance>12)}
-    private var canConfirm:Bool{analysis.canConfirm && (!requiresAcknowledgment || acknowledged)}
+    private var canConfirm:Bool{draft.surveySourceID != nil && analysis.canConfirm && (!requiresAcknowledgment || acknowledged)}
     private var parts:[[[Double]]]{draft.segments.isEmpty ? [draft.points]:draft.segments}
-    private var preview:Observation{var value=draft;value.status="draft";value.surveyState="draft";if closed{value.segments=[draft.points]};return value}
+    private func reviewParts(_ points:[[Double]])->[[[Double]]]{
+        guard closed,points.count>2,let first=points.first,let last=points.last,first.count==2,last.count==2 else{return [points]}
+        return [SurveyGeometry.distance(first,last)>0.001 ? points+[first]:points]
+    }
+    private var preview:Observation{var value=draft;value.status="draft";value.surveyState="draft";if closed{value.segments=reviewParts(draft.points)};return value}
     private var selectedPoint:[Double]?{guard let selected,draft.points.indices.contains(selected) else{return nil};return draft.points[selected]}
     var body:some View {
         NavigationStack {
@@ -46,13 +50,13 @@ struct SurveyReviewView:View {
                             reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,
                             placing:true,onPick:pickGeographic,onVertex:{index in if mode=="select"{selectVertex(index)}else{pick(draft.points[index])}},onMapError:{maps.mapFailed()})
                     }else{
-                        LocalPlan(records:[preview],track:[],currentPosition:selectedPoint,centerRequest:fit,onPick:pick)
+                        LocalPlan(records:[preview],track:source?.segments ?? [],centerRequest:fit,reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,controlsTopInset:12,onPick:pick)
                     }
-                    VStack(spacing:6){
+                    if draft.origin != nil {VStack(spacing:6){
                         mapButton("plus","Приблизить"){zoom+=1}
                         mapButton("minus","Отдалить"){zoom-=1}
                         mapButton("arrow.up.left.and.arrow.down.right","Показать весь обход"){focus=nil;fit=UUID()}
-                    }.padding(12)
+                    }.padding(12)}
                 }
                 .safeAreaInset(edge:.bottom,spacing:0){panel.frame(maxHeight:verticalSizeClass == .compact ? proxy.size.height*0.5:proxy.size.height*0.48).background(.regularMaterial)}
             }
@@ -147,9 +151,9 @@ struct SurveyReviewView:View {
     private var proposalView:some View {
         NavigationStack{VStack(spacing:12){
             let proposed=SurveyGeometry.analyze(proposal,closed:closed)
-            var record:Observation{var r=preview;r.points=proposal;r.segments=proposalParts;return r}
+            var record:Observation{var r=preview;r.points=proposal;r.segments=closed ? reviewParts(proposal):proposalParts;return r}
             if let origin=draft.origin{MapLibrePlan(records:[record],origin:origin,basemapStyleURL:maps.styleURL,track:[draft.points],problemSegments:proposed.highlightedSegments)}
-            else{LocalPlan(records:[record],track:[draft.points],onPick:{_ in})}
+            else{LocalPlan(records:[record],track:[draft.points],controlsTopInset:12,onPick:{_ in})}
             VStack(alignment:.leading,spacing:10){Text("\(draft.points.count) → \(proposal.count) точек · допуск 2 м").font(.headline);Text("Это предложение для мелкого дрожания. Большие петли и пропуски не исправляются автоматически. Сравните оранжевую линию с исходной зелёной.").font(.subheadline)
                 if !proposed.canConfirm{Text("После упрощения ещё нужны правки: \(proposed.problems.first?.title ?? "")").foregroundStyle(.orange).font(.caption)}
                 Button("Применить предложение"){apply(proposal,segments:proposalParts,tolerance:2);selected=nil;showProposal=false}.buttonStyle(.borderedProminent).accessibilityIdentifier("survey-apply-simplification")
@@ -170,8 +174,11 @@ struct SurveyReviewView:View {
         }catch{notice="Не удалось защитить исходник: \(error.localizedDescription)."}
     }
     private func confirm(){
-        guard canConfirm else{return};var next=draft;next.points=analysis.points
-        if closed{next.segments=[next.points]};next.status="complete";next.surveyState="confirmed";next.needsReview = next.locationMethod=="gps" || next.locationMethod=="manual"
+        guard canConfirm else{return};var next=draft
+        // Keep line vertices aligned with their segments, including equal
+        // coordinates on either side of a pause. A gap is not a duplicate fix.
+        if closed{next.points=analysis.points;next.segments=[next.points]}
+        next.status="complete";next.surveyState="confirmed";next.needsReview = next.locationMethod=="gps" || next.locationMethod=="manual"
         do{try store.save(next);draft=next;dismiss()}catch{notice="Не удалось подтвердить: \(error.localizedDescription). Черновик сохранён."}
     }
 }

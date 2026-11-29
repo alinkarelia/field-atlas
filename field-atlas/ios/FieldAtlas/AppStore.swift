@@ -52,6 +52,7 @@ struct AtlasState: Codable {
     func trackURL(_ projectId:String)->URL{root.appendingPathComponent("track-"+projectId+".json")}
     func saveTrack(_ value:TrackSnapshot,projectId:String)throws{
         guard !readOnly else{throw CocoaError(.fileWriteUnknown)}
+        try validateTrack(value)
         // Do not overwrite a recovery file that cannot be read.
         _ = try readTrack(projectId)
         try encoder.encode(value).write(to:trackURL(projectId),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
@@ -60,14 +61,29 @@ struct AtlasState: Codable {
         let url=trackURL(projectId)
         guard FileManager.default.fileExists(atPath:url.path) else{return nil}
         let saved=try JSONDecoder().decode(TrackSnapshot.self,from:Data(contentsOf:url))
+        try validateTrack(saved)
+        return saved
+    }
+    private func validateTrack(_ saved:TrackSnapshot)throws {
         guard ["boundary","road","path"].contains(saved.kind),saved.points.count<=10000,
               (saved.id==nil || UUID(uuidString:saved.id!) != nil),
               saved.points.allSatisfy({$0.count==2 && $0.allSatisfy(\.isFinite)}),
               saved.segments.flatMap({$0})==saved.points else{throw CocoaError(.fileReadCorruptFile)}
-        return saved
     }
     func loadTrack(_ projectId:String)->TrackSnapshot? {
         do{return try readTrack(projectId)}catch{self.error="Не удалось прочитать обход. Файл сохранён; не начинайте новый обход поверх него.";return nil}
+    }
+    /// Explicit recovery action: retain the unreadable bytes under a new name before starting another walk.
+    func preserveUnreadableTrack(_ projectId:String)throws->URL {
+        let original=trackURL(projectId)
+        do{_ = try readTrack(projectId);throw SiteTransferError.message("Этот обход читается. Откройте его через сохранённую работу.")}
+        catch let error as SiteTransferError{throw error}
+        catch{
+            let directory=root.appendingPathComponent("Recovery",isDirectory:true)
+            try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            let target=directory.appendingPathComponent("track-"+projectId+"-"+UUID().uuidString+".json")
+            try FileManager.default.moveItem(at:original,to:target);return target
+        }
     }
     /// Stable record ID makes the final save retryable even if removing the recovery file fails.
     func archiveTrack(_ snapshot:TrackSnapshot,projectId:String,title:String)throws->Observation {

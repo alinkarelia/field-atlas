@@ -66,6 +66,23 @@ struct MapLibrePlan:UIViewRepresentable {
             }
             // Annotation selection has its own action; do not simultaneously place a field point.
             if !parent.placing,let hit=map.hitTest(point,with:nil),hit is MLNAnnotationView || hit.superview is MLNAnnotationView{return}
+            if !parent.placing,let onRecord=parent.onRecord {
+                var closest:(String,CGFloat)?
+                for record in parent.records where record.isSurvey {
+                    for part in record.surveyDisplayParts where part.count>=2 {
+                        var pixels=part.compactMap{SurveyGeography.coordinate($0,origin:record.origin)}.map{map.convert($0,toPointTo:map)}
+                        guard pixels.count==part.count else{continue}
+                        if record.isConfirmedBoundary{pixels.append(pixels[0])}
+                        for i in 1..<pixels.count {
+                            let a=pixels[i-1],b=pixels[i],dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy
+                            let t=length>0 ? max(0,min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/length)):0
+                            let distance=hypot(point.x-a.x-t*dx,point.y-a.y-t*dy)
+                            if distance<=16 && distance<(closest?.1 ?? 17){closest=(record.id,distance)}
+                        }
+                    }
+                }
+                if let closest{onRecord(closest.0);return}
+            }
             let coordinate=map.convert(point,toCoordinateFrom:map)
             if CLLocationCoordinate2DIsValid(coordinate){parent.onPick?([coordinate.latitude,coordinate.longitude])}
         }
@@ -127,6 +144,7 @@ struct MapLibrePlan:UIViewRepresentable {
                 guard let recordOrigin=record.origin else{continue}
                 func coordinate(_ point:[Double])->CLLocationCoordinate2D?{SurveyGeography.coordinate(point,origin:recordOrigin)}
                 if let point=record.point,let location=coordinate(point){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title.isEmpty ? "Полевой объект":record.title;a.kind="field";a.recordID=record.id;map.addAnnotation(a)}
+                if record.isSurvey{for part in record.surveyDisplayParts where part.count==1{if let location=coordinate(part[0]){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title+" · отдельная точка";a.kind="field";a.recordID=record.id;map.addAnnotation(a)}}}
                 for part in record.surveyDisplayParts where part.count>=2 {
                     var coords=part.compactMap(coordinate);guard coords.count==part.count else{continue}
                     if record.isConfirmedBoundary{map.addAnnotation(MLNPolygon(coordinates:&coords,count:UInt(coords.count)))}
@@ -149,7 +167,7 @@ struct MapLibrePlan:UIViewRepresentable {
             for i in parent.reviewPoints.indices {
                 guard let c=SurveyGeography.coordinate(parent.reviewPoints[i],origin:parent.origin) else{continue}
                 let p=map.convert(c,toPointTo:map),selected=i==parent.selectedVertex
-                guard selected || map.bounds.contains(p) && !drawn.contains(where:{hypot($0.x-p.x,$0.y-p.y)<26}) else{continue}
+                guard selected || map.bounds.contains(p) && !drawn.contains(where:{hypot($0.x-p.x,$0.y-p.y)<20}) else{continue}
                 let a=TerritoryAnnotation();a.kind=selected ? "vertex-selected":"vertex";a.coordinate=c;a.title="Точка \(i+1)";a.vertexIndex=i;map.addAnnotation(a);drawn.append(p)
             }
             if let p=parent.geographicPosition{
@@ -177,7 +195,7 @@ struct MapLibrePlan:UIViewRepresentable {
             guard let item=annotation as? TerritoryAnnotation else{return nil}
             let view=MLNAnnotationView(reuseIdentifier:nil),label=UILabel()
             if item.kind=="town" || item.kind=="gap"{label.text=item.title;label.font = .systemFont(ofSize:11,weight:.semibold);label.textColor = item.kind=="gap" ? .systemRed:.darkGray;label.backgroundColor=UIColor.white.withAlphaComponent(0.9);label.sizeToFit();view.frame=CGRect(x:0,y:0,width:label.bounds.width+8,height:22);label.frame=view.bounds.insetBy(dx:4,dy:2);view.isUserInteractionEnabled=false}
-            else if let index=item.vertexIndex{view.frame=CGRect(x:0,y:0,width:30,height:30);view.backgroundColor=item.kind=="vertex-selected" ? .systemBlue:.white;view.layer.cornerRadius=15;view.layer.borderWidth=2;view.layer.borderColor=UIColor.systemOrange.cgColor;label.text="\(index+1)";label.font = .systemFont(ofSize:10,weight:.semibold);label.textColor=item.kind=="vertex-selected" ? .white:.darkGray;label.textAlignment = .center;label.frame=view.bounds}
+            else if let index=item.vertexIndex{let selected=item.kind=="vertex-selected",size:CGFloat=selected ? 30:10;view.frame=CGRect(x:0,y:0,width:size,height:size);view.backgroundColor=selected ? .systemBlue:.white;view.layer.cornerRadius=size/2;view.layer.borderWidth=2;view.layer.borderColor=UIColor.systemOrange.cgColor;label.text=selected ? "\(index+1)":"";label.font = .systemFont(ofSize:10,weight:.semibold);label.textColor = .white;label.textAlignment = .center;label.frame=view.bounds}
             else{view.frame=CGRect(x:0,y:0,width:32,height:32);view.backgroundColor=item.kind=="gps" ? .systemBlue:item.kind=="field" ? .systemOrange:UIColor(red:0.16,green:0.35,blue:0.28,alpha:1);view.layer.cornerRadius=16;view.layer.borderColor=UIColor.white.cgColor;view.layer.borderWidth=2;label.text=item.kind=="gps" ? "●":item.kind=="field" ? "+":"•";label.textColor = .white;label.textAlignment = .center;label.frame=view.bounds}
             view.addSubview(label);view.isAccessibilityElement=item.kind != "town";view.accessibilityLabel=item.title;return view
         }

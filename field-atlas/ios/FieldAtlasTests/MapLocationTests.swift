@@ -5,6 +5,19 @@ import FieldCore
 @testable import FieldAtlas
 
 final class MapLocationTests:XCTestCase {
+    @MainActor func testServerFailureFallsBackEvenWithInternetConnectivity()async throws{
+        let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[UnavailableMapProtocol.self]
+        let session=URLSession(configuration:config);defer{session.invalidateAndCancel()}
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:root)}
+        let maps=MapPackageStore(session:session,monitorNetwork:false,online:true);maps.load(root:root)
+        for _ in 0..<100{if maps.offlineReady{break};try await Task.sleep(for:.milliseconds(20))}
+        XCTAssertTrue(maps.networkAvailable);XCTAssertTrue(maps.offlineReady);XCTAssertEqual(maps.activeMapName,"Мир · обзор")
+        XCTAssertTrue(maps.message.contains("недоступна"));XCTAssertNotNil(maps.styleURL)
+        let style=try XCTUnwrap(try JSONSerialization.jsonObject(with:Data(contentsOf:XCTUnwrap(maps.styleURL))) as? [String:Any])
+        let sources=try XCTUnwrap(style["sources"] as? [String:[String:Any]])
+        XCTAssertTrue((sources["protomaps"]?["url"] as? String)?.hasPrefix("pmtiles://file:")==true)
+    }
     @MainActor func testOfflineStyleRefreshesBundleURLsAfterAppUpdate()throws{
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true);defer{try? FileManager.default.removeItem(at:root)}
@@ -34,4 +47,11 @@ final class MapLocationTests:XCTestCase {
         let package=try JSONDecoder().decode(MapPackage.self,from:JSONSerialization.data(withJSONObject:json));let file=root.appendingPathComponent("map.pmtiles");try data.write(to:file);XCTAssertNoThrow(try MapPackageStore.verify(file,package))
         try data.dropLast().write(to:file);XCTAssertThrowsError(try MapPackageStore.verify(file,package));data[120]=1;try data.write(to:file);XCTAssertThrowsError(try MapPackageStore.verify(file,package))
     }
+}
+
+private final class UnavailableMapProtocol:URLProtocol {
+    override class func canInit(with request:URLRequest)->Bool{true}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){client?.urlProtocol(self,didFailWithError:URLError(.timedOut))}
+    override func stopLoading(){}
 }

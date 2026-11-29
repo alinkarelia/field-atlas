@@ -22,11 +22,16 @@ import FieldCore
     private var context:GeoOrigin?
     private var sourceKey=""
     private var onlineFailed=false
+    private var onlineProbe:Task<Void,Never>?
+    private var lastProbe:Date?
     private let session:URLSession
     private let monitorNetwork:Bool
     private var bundled:[String:MapPackage]=[:]
     private var cachedCatalog:URL?{root?.appendingPathComponent("catalog.json")}
-    var packages:[MapPackage]{catalog?.packages ?? []}
+    var packages:[MapPackage]{
+        let current=catalog?.packages ?? [],ids=Set(current.map(\.id))
+        return current+installed.values.filter{!ids.contains($0.id)}.sorted{$0.title<$1.title}
+    }
     var busy:Bool{activeID != nil}
     init(session:URLSession = .shared,monitorNetwork:Bool=true,online:Bool=true){self.session=session;self.monitorNetwork=monitorNetwork;self.networkAvailable=online}
     func load(root:URL){
@@ -62,13 +67,29 @@ import FieldCore
     func select(_ package:MapPackage){selectedID=package.id;if let root{try? Data(package.id.utf8).write(to:root.appendingPathComponent("selection.txt"),options:.atomic)};updateContext(package.center)}
     func updateContext(_ point:GeoOrigin?){
         context=point
-        if networkAvailable && !onlineFailed{configureOnline();return}
         let candidates=packages.filter{package in point.map{package.contains($0)} ?? (package.id==selectedID)}.sorted{$0.area==$1.area ? $0.maxZoom>$1.maxZoom:$0.area<$1.area}
         let local=candidates.first{localURL($0) != nil}
-        let remote=candidates.first
-        let package=local ?? remote
-        if let package,let url=localURL(package){configure(package:package,url:url,offline:true);return}
+        // A verified installed map remains usable even when Wi-Fi/LTE is up
+        // but the tile server is unavailable. Connectivity alone is not proof.
+        if let package=local,let url=localURL(package){configure(package:package,url:url,offline:true);return}
+        if networkAvailable && !onlineFailed{configureOnline();probeOnline();return}
         if let url=Bundle.main.url(forResource:"world-overview",withExtension:"pmtiles"){configure(package:nil,url:url,offline:true)}
+    }
+    private func probeOnline(){
+        guard onlineProbe==nil,lastProbe.map({Date().timeIntervalSince($0)>60}) ?? true,
+              let revision=catalog?.revision,let url=URL(string:"https://archiverf.ru/api/maps/tiles/"+revision+"/0/0/0.mvt") else{return}
+        lastProbe=Date();let key=sourceKey
+        onlineProbe=Task{defer{onlineProbe=nil}
+            do{
+                var request=URLRequest(url:url);request.timeoutInterval=6;request.cachePolicy = .reloadIgnoringLocalCacheData
+                let (data,response)=try await session.data(for:request)
+                guard let http=response as? HTTPURLResponse,response.url==url,
+                      (http.statusCode==200 || http.statusCode==204),data.count<=4*1024*1024,
+                      http.statusCode==204 || http.mimeType=="application/vnd.mapbox-vector-tile" else{throw MapPackageError.invalidCatalog}
+            }catch{
+                guard !Task.isCancelled,sourceKey==key else{return};mapFailed()
+            }
+        }
     }
     private func configureOnline(){
         guard let revision=catalog?.revision,let root else{return}
@@ -84,7 +105,7 @@ import FieldCore
         }catch{message=error.localizedDescription}
     }
     func mapFailed(){guard !onlineFailed else{return};onlineFailed=true;message="Онлайн-карта недоступна. Открыта сохранённая подложка.";updateContext(context)}
-    func retryOnline(){onlineFailed=false;updateContext(context)}
+    func retryOnline(){onlineFailed=false;lastProbe=nil;updateContext(context)}
     private func configure(package:MapPackage?,url:URL,offline:Bool){
         activeMapName=package?.title ?? "Мир · обзор";offlineReady=offline
         let key=url.absoluteString;guard sourceKey != key,let root else{return}
