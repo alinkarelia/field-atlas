@@ -56,8 +56,7 @@ enum SiteTransferError: LocalizedError {
         operation = Task {
             defer { busy = false; operation = nil; expectedOwner = nil }
             do { try await transfer(project: project, taskID: taskID, store: store, account: account) }
-            catch is CancellationError { message = "Передача приостановлена. Можно продолжить с принятой части файла." }
-            catch { message = error.localizedDescription + " Исходники сохранены на устройстве." }
+            catch { message = Task.isCancelled ? "Передача приостановлена. Можно продолжить с принятой части файла.":error.localizedDescription + " Исходники сохранены на устройстве." }
         }
     }
 

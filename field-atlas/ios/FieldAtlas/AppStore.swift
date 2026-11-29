@@ -54,7 +54,9 @@ struct AtlasState: Codable {
         guard !readOnly else{throw CocoaError(.fileWriteUnknown)}
         try validateTrack(value)
         // Do not overwrite a recovery file that cannot be read.
-        _ = try readTrack(projectId)
+        if let previous=try readTrack(projectId),let id=previous.id,id != value.id{
+            throw SiteTransferError.message("В проекте остался другой обход. Сначала сохраните или восстановите его.")
+        }
         try encoder.encode(value).write(to:trackURL(projectId),options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
     }
     func readTrack(_ projectId:String)throws->TrackSnapshot? {

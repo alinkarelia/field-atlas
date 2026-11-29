@@ -7,6 +7,8 @@ import FieldCore
     @Published private(set) var catalog:MapPackageCatalog?
     @Published private(set) var installed:[String:MapPackage]=[:]
     @Published private(set) var activeID:String?
+    @Published private(set) var lastDownloadID:String?
+    @Published private(set) var downloadMessage=""
     @Published private(set) var progress:Double=0
     @Published private(set) var downloadedBytes:Int64=0
     @Published private(set) var message=""
@@ -67,7 +69,11 @@ import FieldCore
     func select(_ package:MapPackage){selectedID=package.id;if let root{try? Data(package.id.utf8).write(to:root.appendingPathComponent("selection.txt"),options:.atomic)};updateContext(package.center)}
     func updateContext(_ point:GeoOrigin?){
         context=point
-        let candidates=packages.filter{package in point.map{package.contains($0)} ?? (package.id==selectedID)}.sorted{$0.area==$1.area ? $0.maxZoom>$1.maxZoom:$0.area<$1.area}
+        if networkAvailable,onlineFailed,lastProbe.map({Date().timeIntervalSince($0)>60}) ?? false{onlineFailed=false}
+        // Use the bounds/revision of the bytes actually installed. A refreshed
+        // catalog may change coverage while an older download is still valid.
+        let available=Array(installed.values)+bundled.values.filter{installed[$0.id]==nil}
+        let candidates=available.filter{package in point.map{package.contains($0)} ?? (package.id==selectedID)}.sorted{$0.area==$1.area ? $0.maxZoom>$1.maxZoom:$0.area<$1.area}
         let local=candidates.first{localURL($0) != nil}
         // A verified installed map remains usable even when Wi-Fi/LTE is up
         // but the tile server is unavailable. Connectivity alone is not proof.
@@ -105,7 +111,7 @@ import FieldCore
         }catch{message=error.localizedDescription}
     }
     func mapFailed(){guard !onlineFailed else{return};onlineFailed=true;message="Онлайн-карта недоступна. Открыта сохранённая подложка.";updateContext(context)}
-    func retryOnline(){onlineFailed=false;lastProbe=nil;updateContext(context)}
+    func retryOnline(){onlineFailed=false;lastProbe=nil;if !busy{message=""};updateContext(context)}
     private func configure(package:MapPackage?,url:URL,offline:Bool){
         activeMapName=package?.title ?? "Мир · обзор";offlineReady=offline
         let key=url.absoluteString;guard sourceKey != key,let root else{return}
@@ -127,12 +133,14 @@ import FieldCore
     func refreshCatalog()async{
         do{let url=URL(string:"https://archiverf.ru/static/maps/catalog.json")!;var request=URLRequest(url:url);request.cachePolicy = .reloadIgnoringLocalCacheData;request.timeoutInterval=25
             let (data,response)=try await session.data(for:request);guard (response as? HTTPURLResponse)?.statusCode==200,data.count<=2_000_000,response.url==url else{throw MapPackageError.invalidCatalog}
-            let value=try JSONDecoder().decode(MapPackageCatalog.self,from:data).validated();if let cache=cachedCatalog{try data.write(to:cache,options:.atomic)};catalog=value;message="Каталог карт обновлён";updateContext(context)
+            let value=try JSONDecoder().decode(MapPackageCatalog.self,from:data).validated();if let cache=cachedCatalog{try data.write(to:cache,options:.atomic)};catalog=value;message="Каталог карт обновлён";retryOnline()
         }catch{message="Каталог не обновлён. Сохранённые карты и загрузки доступны."}
     }
     func pause(){operation?.cancel()}
+    private func downloadStatus(_ text:String){downloadMessage=text;message=text}
     func start(_ package:MapPackage){
-        guard !busy,let root else{return};activeID=package.id;progress=0
+        guard !busy,let root else{return};activeID=package.id;lastDownloadID=package.id;downloadedBytes=partialBytes(package);progress=package.bytes>0 ? Double(downloadedBytes)/Double(package.bytes):0
+        downloadStatus("Готовим загрузку «\(package.title)»…")
         operation=Task{defer{activeID=nil;operation=nil};do{
             _ = try package.validated();let part=root.appendingPathComponent(package.sha256+".part")
             var offset=partialBytes(package);if offset>package.bytes{throw MapPackageError.damagedFile}
@@ -143,18 +151,18 @@ import FieldCore
             while offset<package.bytes {
                 try Task.checkCancellation();let range=try MapDownloadPolicy.range(offset:offset,total:package.bytes)
                 var request=URLRequest(url:URL(string:package.url)!);request.setValue("bytes=\(range.lowerBound)-\(range.upperBound)",forHTTPHeaderField:"Range");request.setValue("identity",forHTTPHeaderField:"Accept-Encoding");request.setValue("Archiverf-FieldAtlas/0.7",forHTTPHeaderField:"User-Agent");request.cachePolicy = .reloadIgnoringLocalCacheData;request.timeoutInterval=90
-                message="Загружаем «\(package.title)» с Google Диска через сайт";let (temporary,response)=try await session.download(for:request);defer{try? FileManager.default.removeItem(at:temporary)}
+                downloadStatus("Загружаем «\(package.title)» с Google Диска через сайт");let (temporary,response)=try await session.download(for:request);defer{try? FileManager.default.removeItem(at:temporary)}
                 try Task.checkCancellation();guard let http=response as? HTTPURLResponse,response.url?.absoluteString==package.url else{throw MapPackageError.invalidRange}
                 let size=(try FileManager.default.attributesOfItem(atPath:temporary.path)[.size] as? NSNumber)?.int64Value ?? -1
                 try MapDownloadPolicy.validateResponse(status:http.statusCode,contentRange:http.value(forHTTPHeaderField:"Content-Range"),bytes:size,range:range,total:package.bytes)
                 let bytes=try Data(contentsOf:temporary);try file.write(contentsOf:bytes);try file.synchronize();offset+=Int64(bytes.count);downloadedBytes=offset;progress=Double(offset)/Double(package.bytes)
             }
-            try file.close();try Task.checkCancellation();message="Проверяем карту…";checking.insert(package.id);defer{checking.remove(package.id)}
+            try file.close();try Task.checkCancellation();downloadStatus("Проверяем карту…");checking.insert(package.id);defer{checking.remove(package.id)}
             do{try await Task.detached(priority:.utility){try Self.verify(part,package)}.value}catch{try? Data().write(to:part,options:.atomic);throw error}
             try Task.checkCancellation();let target=root.appendingPathComponent(package.sha256+".pmtiles")
             if FileManager.default.fileExists(atPath:target.path){_ = try FileManager.default.replaceItemAt(target,withItemAt:part)}else{try FileManager.default.moveItem(at:part,to:target)}
-            var next=installed;next[package.id]=package;try JSONEncoder().encode(next).write(to:root.appendingPathComponent("installed.json"),options:.atomic);installed=next;message="«\(package.title)» готова без интернета";updateContext(context)
-        }catch is CancellationError{message="Загрузка приостановлена. Уже принятая часть сохранена."}catch{message=error.localizedDescription}}
+            var next=installed;next[package.id]=package;try JSONEncoder().encode(next).write(to:root.appendingPathComponent("installed.json"),options:.atomic);installed=next;downloadStatus("«\(package.title)» готова без интернета");updateContext(context)
+        }catch{downloadStatus(Task.isCancelled ? "Загрузка приостановлена. Уже принятая часть сохранена.":error.localizedDescription)}}
     }
     func remove(_ package:MapPackage){
         guard !busy,let root,let saved=installed[package.id] else{return}

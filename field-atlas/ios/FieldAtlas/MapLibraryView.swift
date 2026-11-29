@@ -29,6 +29,7 @@ struct MapLibraryView:View {
             if !maps.message.isEmpty{Section{Text(maps.message).font(.footnote).accessibilityIdentifier("map-download-message")}}
             Section{
                 Button{Task{await maps.refreshCatalog()}}label:{Label("Обновить каталог",systemImage:"arrow.clockwise")}.disabled(maps.busy)
+                Button("Повторить подключение к онлайн-карте"){maps.retryOnline()}.accessibilityIdentifier("map-retry-online")
                 Text("© OpenStreetMap, ODbL · Protomaps. Пакеты содержат область покрытия с соседними участками; это не административные или кадастровые границы. Карта не включает расчёт автомобильных маршрутов.").font(.caption).foregroundStyle(.secondary)
             }
         }.searchable(text:$query,prompt:"Город или область").navigationTitle("Карты без интернета").navigationBarTitleDisplayMode(.inline)
@@ -43,6 +44,7 @@ struct MapLibraryView:View {
         VStack(alignment:.leading,spacing:10){
             HStack(alignment:.top){Image(systemName:maps.localURL(p) != nil ? "checkmark.circle.fill":"map").foregroundStyle(Palette.green).font(.title2);VStack(alignment:.leading,spacing:4){Text(p.title).font(.headline);Text(status(p)).font(.caption).foregroundStyle(.secondary)};Spacer()}
             Text(p.detail).font(.caption).foregroundStyle(.secondary)
+            if maps.lastDownloadID==p.id && !maps.downloadMessage.isEmpty{Text(maps.downloadMessage).font(.caption).accessibilityIdentifier("map-transfer-status-"+p.id)}
             if maps.activeID==p.id{ProgressView(value:maps.progress);HStack{Text(bytes(maps.downloadedBytes)+" / "+bytes(p.bytes)).font(.caption.monospacedDigit());Spacer();Button("Пауза"){maps.pause()}.accessibilityIdentifier("map-pause-"+p.id)}}
             else{HStack{
                 Button("Показать"){preview=p}.buttonStyle(.bordered).accessibilityIdentifier("map-preview-"+p.id)

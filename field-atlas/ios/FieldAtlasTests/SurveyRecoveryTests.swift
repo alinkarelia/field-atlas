@@ -42,10 +42,12 @@ import FieldCore
     }
     func testMalformedNewSnapshotNeverReplacesValidRecovery()throws{
         let store=makeStore(),p=FieldProject(title:"Incoming validation",type:.land);try store.addProject(p)
-        let value=TrackSnapshot(kind:"path",points:[[0,0],[1,0]],segments:[[[0,0],[1,0]]],needsReview:false)
+        let value=TrackSnapshot(kind:"path",points:[[0,0],[1,0]],segments:[[[0,0],[1,0]]],needsReview:false,id:UUID().uuidString)
         try store.saveTrack(value,projectId:p.id)
         var malformed=value;malformed.segments=[]
         XCTAssertThrowsError(try store.saveTrack(malformed,projectId:p.id));XCTAssertEqual(try store.readTrack(p.id),value)
+        var different=value;different.id=UUID().uuidString
+        XCTAssertThrowsError(try store.saveTrack(different,projectId:p.id));XCTAssertEqual(try store.readTrack(p.id),value)
     }
     func testExplicitRecoveryPreservesExactCorruptBytesAndAllowsNewWalk()throws{
         let store=makeStore(),p=FieldProject(title:"Recovery",type:.land);try store.addProject(p)

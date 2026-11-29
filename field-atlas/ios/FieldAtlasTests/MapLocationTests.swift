@@ -6,6 +6,7 @@ import FieldCore
 
 final class MapLocationTests:XCTestCase {
     @MainActor func testServerFailureFallsBackEvenWithInternetConnectivity()async throws{
+        UnavailableMapProtocol.reset()
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[UnavailableMapProtocol.self]
         let session=URLSession(configuration:config);defer{session.invalidateAndCancel()}
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -17,6 +18,12 @@ final class MapLocationTests:XCTestCase {
         let style=try XCTUnwrap(try JSONSerialization.jsonObject(with:Data(contentsOf:XCTUnwrap(maps.styleURL))) as? [String:Any])
         let sources=try XCTUnwrap(style["sources"] as? [String:[String:Any]])
         XCTAssertTrue((sources["protomaps"]?["url"] as? String)?.hasPrefix("pmtiles://file:")==true)
+        UnavailableMapProtocol.recover()
+        maps.retryOnline()
+        for _ in 0..<100{if UnavailableMapProtocol.requestCount>=2{break};try await Task.sleep(for:.milliseconds(20))}
+        XCTAssertGreaterThanOrEqual(UnavailableMapProtocol.requestCount,2)
+        XCTAssertFalse(maps.offlineReady);XCTAssertEqual(maps.activeMapName,"Наша карта · онлайн")
+        XCTAssertFalse(maps.message.contains("недоступна"),"An old outage must not remain the current status after retry")
     }
     @MainActor func testOfflineStyleRefreshesBundleURLsAfterAppUpdate()throws{
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -50,8 +57,18 @@ final class MapLocationTests:XCTestCase {
 }
 
 private final class UnavailableMapProtocol:URLProtocol {
+    private static let lock=NSLock()
+    private static var online=false
+    private static var count=0
+    static var requestCount:Int{lock.lock();defer{lock.unlock()};return count}
+    static func reset(){lock.lock();online=false;count=0;lock.unlock()}
+    static func recover(){lock.lock();online=true;lock.unlock()}
     override class func canInit(with request:URLRequest)->Bool{true}
     override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
-    override func startLoading(){client?.urlProtocol(self,didFailWithError:URLError(.timedOut))}
+    override func startLoading(){
+        Self.lock.lock();Self.count+=1;let online=Self.online;Self.lock.unlock()
+        if online,let url=request.url,let response=HTTPURLResponse(url:url,statusCode:204,httpVersion:"HTTP/1.1",headerFields:nil){client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed);client?.urlProtocolDidFinishLoading(self)}
+        else{client?.urlProtocol(self,didFailWithError:URLError(.timedOut))}
+    }
     override func stopLoading(){}
 }

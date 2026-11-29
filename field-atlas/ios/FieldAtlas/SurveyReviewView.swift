@@ -163,7 +163,14 @@ struct SurveyReviewView:View {
     private func showProblem(){
         let problems=analysis.problems.filter{!$0.edges.isEmpty};guard !problems.isEmpty else{mode="append";return}
         let problem=problems[problemIndex%problems.count];problemIndex+=1
-        if let i=problem.edges.first,draft.points.indices.contains(i){selected=i;if let coordinate=SurveyGeography.coordinate(draft.points[i],origin:draft.origin){focus=GeoOrigin(lat:coordinate.latitude,lon:coordinate.longitude)}}
+        // Analysis omits exact duplicate vertices and a repeated closing point.
+        // Select the matching raw vertex instead of treating a normalized index
+        // as an index into the original, still editable measurement.
+        if let i=problem.edges.first,analysis.points.indices.contains(i){
+            let point=analysis.points[i]
+            selected=draft.points.indices.first{draft.points[$0].count==2 && SurveyGeometry.distance(draft.points[$0],point)<=0.001}
+            if let coordinate=SurveyGeography.coordinate(point,origin:draft.origin){focus=GeoOrigin(lat:coordinate.latitude,lon:coordinate.longitude)}
+        }
         notice=problem.title
     }
     private func restoreSource(){guard let source else{return};apply(source.points,segments:source.segments);selected=nil;mode="select"}

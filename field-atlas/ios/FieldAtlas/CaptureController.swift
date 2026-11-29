@@ -28,6 +28,7 @@ import FieldCore
     private var lastSample: TimeInterval=0
     private var lastImage: TimeInterval=0
     private var sessionEpoch=0
+    private let mapDeadline=CaptureCompletionDeadline()
     private var recovered=false
     private var cloudNode=SCNNode()
     private let ci=CIContext(options:[.cacheIntermediates:false])
@@ -39,7 +40,7 @@ import FieldCore
     override init(){super.init();view.session.delegate=self;view.scene=SCNScene();view.scene.rootNode.addChildNode(cloudNode);view.scene.rootNode.addChildNode(surfaces.root);view.automaticallyUpdatesLighting=false}
     func configure(store: AppStore,project: FieldProject){self.store=store;projectId=project.id;start()}
     func start(fresh: Bool=false){
-        finishing=false;sessionEpoch+=1
+        mapDeadline.cancel();savingMap=false;finishing=false;sessionEpoch+=1
         flush();guard !hasUnsavedPoints else{status="Сначала сохраните предыдущую часть";return}
         if fresh{controls=[:];measurementPoints=[];error=nil}
         if let root=store?.root,let reason=DeviceReadiness.stopReason(free:DeviceReadiness.freeSpace(root),thermal:ProcessInfo.processInfo.thermalState){status=reason;return}
@@ -152,13 +153,25 @@ import FieldCore
         savingMap=true
         guard let frame=view.session.currentFrame,case .normal=frame.camera.trackingState else{view.session.pause();savingMap=false;return}
         let fid=frameId,pid=projectId,epoch=sessionEpoch
+        let request=mapDeadline.begin{[weak self] in
+            guard let self,self.sessionEpoch==epoch else{return}
+            self.finishMapSave(warning:"Секторы съёмки сохранены. ARKit не вернул привязку за 12 секунд; продолжение в прежней системе координат может быть недоступно.")
+        }
         view.session.getCurrentWorldMap{[weak self] map,_ in
             Task{@MainActor in
-                guard let self,self.sessionEpoch==epoch else{return}
-                if let map,let data=try? NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true){do{try self.store?.saveWorldMap(data,frameId:fid,projectId:pid)}catch{self.error="Привязка для продолжения не сохранена"}}
-                self.view.session.pause();self.savingMap=false
+                guard let self,self.sessionEpoch==epoch,self.mapDeadline.complete(request) else{return}
+                do{
+                    guard let map,let store=self.store else{throw CocoaError(.coderInvalidValue)}
+                    let data=try NSKeyedArchiver.archivedData(withRootObject:map,requiringSecureCoding:true)
+                    try store.saveWorldMap(data,frameId:fid,projectId:pid)
+                    self.finishMapSave(warning:nil)
+                }catch{self.finishMapSave(warning:"Секторы съёмки сохранены. Привязка для продолжения не записана: "+error.localizedDescription)}
             }
         }
+    }
+    private func finishMapSave(warning:String?){
+        view.session.pause();savingMap=false
+        if let warning{status=warning;store?.error=warning}
     }
 }
 struct CaptureCamera: UIViewRepresentable {

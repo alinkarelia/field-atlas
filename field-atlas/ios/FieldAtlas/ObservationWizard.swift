@@ -100,7 +100,7 @@ struct ObservationWizard:View {
             .safeAreaInset(edge:.bottom){HStack{if step>0{Button("Назад"){if save(){step-=1}}.buttonStyle(.bordered)};Spacer();Button(nextTitle){if step==4{draft.status=draft.missing.isEmpty ? "complete":"draft";if save(){dismiss()}}else if save(){step+=1}}.buttonStyle(.borderedProminent).accessibilityIdentifier("wizard-next")}.controlSize(.large).padding(.horizontal,16).padding(.vertical,compactLayout ? 8:16).background(.regularMaterial)}
         }
         .onChange(of:draft){_,_ in _=save()}
-        .onChange(of:location.position){_,_ in
+        .onChange(of:location.positionTime){_,_ in
             if locating,let point=location.freshPosition{
                 draft.point=point;draft.origin=location.origin;draft.locationAccuracy=location.accuracy;draft.locationMethod="gps"
                 draft.needsReview=location.accuracy.map{$0>5} ?? true

@@ -81,6 +81,17 @@ final class FieldAtlasUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout:20));tap(app.buttons["map-preview-petrozavodsk"])
         XCTAssertTrue(app.staticTexts["Эта карта доступна без интернета"].waitForExistence(timeout:10));capture("petrozavodsk-offline-local-map")
     }
+    func testRepeatedGPSPlacementAtSamePositionCompletes(){
+        app.terminate();app.launchEnvironment["FIELD_ATLAS_TEST_LOCATION"]="61.79,34.35,4";app.launch()
+        create("cemetery","Повторное определение места");tap(app.buttons["workspace-add"])
+        let gps=app.buttons["observation-gps"]
+        for _ in 0..<2{
+            tap(gps)
+            let ready=NSPredicate(format:"label == %@","Определить место по GPS")
+            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:gps)],timeout:5),.completed,"A fresh fix at the same coordinate must finish the new request")
+        }
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@","Место в плане")).firstMatch.exists);capture("same-position-gps-reacquisition")
+    }
     func testFourProjectModesAndReturnNavigation(){
         for kind in ["interior","exterior","land","cemetery"]{
             create(kind,"Проверка "+kind);capture("workspace-"+kind);tap(app.buttons["workspace-add"]);XCTAssertTrue(app.textFields["observation-title"].waitForExistence(timeout:10));capture("card-"+kind);tap(app.buttons["Свернуть"]);tap(app.buttons["К проектам"])

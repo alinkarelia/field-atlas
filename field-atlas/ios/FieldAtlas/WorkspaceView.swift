@@ -74,7 +74,7 @@ struct WorkspaceView:View {
         .task{while !Task.isCancelled{location.refreshAge();try? await Task.sleep(for:.seconds(3))}}
         .onDisappear{saveTrack();location.stop();location.stopLocation()}
         .onChange(of:phase){_,p in if p == .background{saveTrack();if trackKind==nil || location.manual || location.paused{location.stopLocation()}}else if p == .active,project.type.outdoor{location.locate()}}
-        .onChange(of:location.position){_,_ in if markerGPS,let p=location.freshPosition{saveMarker(p,gps:true)}}
+        .onChange(of:location.positionTime){_,_ in if markerGPS,let p=location.freshPosition{saveMarker(p,gps:true)}}
         .alert("Отменить текущий обход?",isPresented:$confirmDiscard){Button("Удалить незавершённый обход",role:.destructive){do{try store.clearTrack(project.id);location.stop();location.points=[];location.segments=[];trackKind=nil;notice="Незавершённый обход удалён"}catch{notice=error.localizedDescription}};Button("Продолжить",role:.cancel){}}message:{Text("Сохранённые границы, дороги и карточки останутся.")}
         .confirmationDialog("Действия с обходом",isPresented:$showTrackMenu,titleVisibility:.visible){
             Button("Убрать последнюю точку"){location.undo()}.disabled(location.points.isEmpty).accessibilityIdentifier("track-undo")

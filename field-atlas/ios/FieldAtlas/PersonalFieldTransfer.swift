@@ -19,7 +19,7 @@ struct PersonalPackageProgress:Decodable {
     func cancel(){operation?.cancel()}
     func start(project:FieldProject,store:AppStore,account:WebsiteAccount){
         guard !busy else{return};destinationProjectID=project.id;destinationOwnerID=account.context?.user.id;busy=true;progress=0;receiptURL=nil
-        operation=Task{defer{busy=false;operation=nil;owner=nil};do{try await send(project,store:store,account:account)}catch is CancellationError{message="Передача приостановлена. Можно продолжить с принятой части."}catch{message=error.localizedDescription+" Исходники сохранены на устройстве."}}
+        operation=Task{defer{busy=false;operation=nil;owner=nil};do{try await send(project,store:store,account:account)}catch{message=Task.isCancelled ? "Передача приостановлена. Можно продолжить с принятой части.":error.localizedDescription+" Исходники сохранены на устройстве."}}
     }
     private func request(_ path:String,method:String="GET",body:Data?=nil,binary:Bool=false,account:WebsiteAccount)async throws->Data{
         guard account.context?.user.id==owner,path.hasPrefix("/api/field-work"),!path.contains(".."),let url=URL(string:"https://archiverf.ru"+path)else{throw StaffAccountError.accountExpired}
