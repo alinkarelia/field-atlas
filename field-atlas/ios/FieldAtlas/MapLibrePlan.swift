@@ -83,7 +83,7 @@ struct MapLibrePlan:UIViewRepresentable {
                 let latitudes=coordinates.map(\.latitude),longitudes=coordinates.map(\.longitude)
                 let sw=CLLocationCoordinate2D(latitude:latitudes.min()!,longitude:longitudes.min()!),ne=CLLocationCoordinate2D(latitude:latitudes.max()!,longitude:longitudes.max()!)
                 if abs(sw.latitude-ne.latitude)+abs(sw.longitude-ne.longitude)<0.00001{map.setCenter(first,zoomLevel:18,animated:false)}
-                else{map.setVisibleCoordinateBounds(MLNCoordinateBounds(sw:sw,ne:ne),edgePadding:UIEdgeInsets(top:150,left:50,bottom:260,right:65),animated:false)}
+                else{map.setVisibleCoordinateBounds(MLNCoordinateBounds(sw:sw,ne:ne),edgePadding:UIEdgeInsets(top:min(150,map.bounds.height*0.18),left:min(50,map.bounds.width*0.12),bottom:min(260,map.bounds.height*0.32),right:min(65,map.bounds.width*0.15)),animated:false)}
             }
             else if let origin=parent.origin{map.setCenter(CLLocationCoordinate2D(latitude:origin.lat,longitude:origin.lon),zoomLevel:17,animated:false)}
             else if let p=parent.focus ?? parent.geographicPosition{map.setCenter(CLLocationCoordinate2D(latitude:p.lat,longitude:p.lon),zoomLevel:parent.focus != nil ? parent.focusZoom:16,animated:false)}

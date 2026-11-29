@@ -70,6 +70,7 @@ struct WorkspaceView:View {
             }
         }
         .onAppear{loadWorkspace()}
+        .task{while !Task.isCancelled{location.refreshAge();try? await Task.sleep(for:.seconds(3))}}
         .onDisappear{saveTrack();location.stop();location.stopLocation()}
         .onChange(of:phase){_,p in if p == .background{saveTrack();if trackKind==nil || location.manual || location.paused{location.stopLocation()}}else if p == .active,project.type.outdoor{location.locate()}}
         .onChange(of:location.position){_,_ in if markerGPS,let p=location.freshPosition{saveMarker(p,gps:true)}}
@@ -232,7 +233,7 @@ struct WorkspaceView:View {
     private func resumeSurvey(_ record:Observation){
         guard trackKind==nil else{return}
         let saved=TrackSnapshot(kind:record.kind,points:record.points,segments:record.segments.isEmpty ? [record.points]:record.segments,needsReview:true,manual:record.locationMethod=="manual",origin:record.origin,id:record.id)
-        do{try store.saveTrack(saved,projectId:project.id);trackKind=record.kind;location.restore(saved);showGeo=record.origin != nil;notice=location.manual ? "Продолжайте добавлять точки на карту":"Продолжение на паузе. Нажмите ▶ у начала следующего участка."}
+        do{try store.saveTrack(saved,projectId:project.id);trackKind=record.kind;location.origin=record.origin;location.restore(saved);showGeo=record.origin != nil;notice=location.manual ? "Продолжайте добавлять точки на карту":"Продолжение на паузе. Нажмите ▶ у начала следующего участка."}
         catch{notice="Не удалось продолжить обход: \(error.localizedDescription)"}
     }
     private func loadWorkspace(){

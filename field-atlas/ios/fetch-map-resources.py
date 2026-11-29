@@ -4,10 +4,14 @@ import urllib.request,json,hashlib,zipfile,io
 root=Path(__file__).resolve().parent
 pin=json.loads((root/'map-resources-pin.json').read_text())
 assert pin['url']=='https://archiverf.ru/static/maps/native-map-resources.zip'
-request=urllib.request.Request(pin['url'],headers={'User-Agent':'Archiverf-FieldAtlas-Build/0.7'})
-with urllib.request.urlopen(request,timeout=120) as response:
-    assert response.status==200 and response.url==pin['url']
-    raw=response.read(pin['bytes']+1)
+bundle=root/'build-resources'/'native-map-resources.zip'
+if bundle.is_file():
+    raw=bundle.read_bytes()
+else:
+    request=urllib.request.Request(pin['url'],headers={'User-Agent':'Archiverf-FieldAtlas-Build/0.8'})
+    with urllib.request.urlopen(request,timeout=60) as response:
+        assert response.status==200 and response.url==pin['url']
+        raw=response.read(pin['bytes']+1)
 assert len(raw)==pin['bytes'] and hashlib.sha256(raw).hexdigest()==pin['sha256'],'Map resources failed integrity check'
 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
     members=archive.infolist();assert len(members)<=100 and sum(m.file_size for m in members)<20*1024**2

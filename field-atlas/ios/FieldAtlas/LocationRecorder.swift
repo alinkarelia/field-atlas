@@ -98,6 +98,10 @@ struct TrackSnapshot:Codable,Equatable {
         last=nil;needsReview=true;trackChanged?()
     }
     func stop(){recording=false;manager.allowsBackgroundLocationUpdates=false}
+    func refreshAge(now:Date=Date()){
+        guard let time=positionTime,now.timeIntervalSince(time)>15 else{return}
+        positionTime=nil;markGap("Нет свежей позиции GPS");message="Нет свежей позиции · обход сохранён, ждём сигнал"
+    }
     func stopLocation(){locating=false;manager.stopUpdatingLocation();manager.allowsBackgroundLocationUpdates=false}
     func locationManagerDidChangeAuthorization(_ manager:CLLocationManager){
         authorization=manager.authorizationStatus;reducedAccuracy=manager.accuracyAuthorization == .reducedAccuracy
