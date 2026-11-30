@@ -188,12 +188,17 @@ import FieldCore
             do{
                 // Stream a private copy: changing provider files cannot race verification.
                 let worker=Task.detached(priority:.utility){()throws->MapPackage in
-                    let size=(try url.resourceValues(forKeys:[.fileSizeKey])).fileSize ?? 0
-                    guard let _=candidates.first(where:{$0.bytes==Int64(size)})else{throw MapPackageError.unknownFile}
+                    try Task.checkCancellation()
+                    let input=try FileHandle(forReadingFrom:url);defer{try? input.close()}
+                    // URL resource values may cache the size from an earlier
+                    // selection of this provider URL. Inspect the opened file.
+                    let length=try input.seekToEnd()
+                    guard length<=4_000_000_000 else{throw MapPackageError.unknownFile}
+                    let size=Int64(length);try input.seek(toOffset:0)
+                    guard candidates.contains(where:{$0.bytes==size})else{throw MapPackageError.unknownFile}
                     let space=try root.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey,.volumeAvailableCapacityKey])
                     guard (space.volumeAvailableCapacityForImportantUsage ?? Int64(space.volumeAvailableCapacity ?? 0))>=Int64(size)+32*1024*1024 else{throw MapPackageError.noSpace}
                     FileManager.default.createFile(atPath:staged.path,contents:nil)
-                    let input=try FileHandle(forReadingFrom:url);defer{try? input.close()}
                     let output=try FileHandle(forWritingTo:staged);defer{try? output.close()}
                     var hash=SHA256();var copied:Int64=0
                     while let data=try input.read(upToCount:4*1024*1024),!data.isEmpty{

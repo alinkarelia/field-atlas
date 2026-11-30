@@ -22,6 +22,8 @@ struct WorkspaceView:View {
     @StateObject private var territory=TerritoryStore()
     @State private var showTerritory=false
     @State private var showMaps=false
+    @State private var showLayers=false
+    @State private var mapLayers=FieldMapLayers()
     @State private var showGPS=false
     @State private var mapFocus:GeoOrigin?
     @State private var mapFocusZoom:Double=10
@@ -55,7 +57,7 @@ struct WorkspaceView:View {
     private func trackTitle(_ kind:String)->String{kind=="boundary" ? "Граница":kind=="road" ? "Дорога":"Тропинка"}
     var body:some View {
         ZStack(alignment:.top) {
-            if showGeo && project.type.outdoor {MapLibrePlan(records:records,origin:store.state.origins[project.id],catalog:territory.catalog,mapURL:territory.mapURL,basemapStyleURL:maps.styleURL,geographicPosition:location.visiblePosition,accuracy:location.accuracy,focus:mapFocus,focusZoom:mapFocusZoom,focusBounds:mapFocusBounds,track:location.segments,currentPosition:location.freshPosition,centerRequest:centerRequest,zoomRequest:geoZoom,fitRequest:geoFit,selectedPlace:selectedPlace,placing:busyMap,onPick:selectGeographic,onSite:{sitePlace=$0},onRecord:{id in if let record=records.first(where:{$0.id==id}){if record.isSurvey{reviewingSurvey=record}else{editing=record}}},onScale:{if geoScale != $0{geoScale=$0}},onMapError:{maps.mapFailed(style:$0)},onMapCenter:{maps.updateContext($0)}).ignoresSafeArea(edges:.bottom)}
+            if showGeo && project.type.outdoor {MapLibrePlan(records:records.filter{mapLayers.includes($0)},origin:store.state.origins[project.id],catalog:mapLayers.places ? territory.catalog:nil,mapURL:territory.mapURL,basemapStyleURL:maps.styleURL,geographicPosition:location.visiblePosition,accuracy:location.accuracy,focus:mapFocus,focusZoom:mapFocusZoom,focusBounds:mapFocusBounds,track:location.segments,currentPosition:location.freshPosition,centerRequest:centerRequest,zoomRequest:geoZoom,fitRequest:geoFit,selectedPlace:selectedPlace,placing:busyMap,onPick:selectGeographic,onSite:{sitePlace=$0},onRecord:{id in if let record=records.first(where:{$0.id==id}){if record.isSurvey{reviewingSurvey=record}else{editing=record}}},onScale:{if geoScale != $0{geoScale=$0}},onMapError:{maps.mapFailed(style:$0)},onMapCenter:{maps.updateContext($0)}).ignoresSafeArea(edges:.bottom)}
             else{LocalPlan(records:records,track:location.segments,currentPosition:location.freshPosition,centerRequest:centerRequest,onPick:selectPoint).ignoresSafeArea(edges:.bottom)}
             VStack(spacing:8) {
                 header
@@ -96,6 +98,7 @@ struct WorkspaceView:View {
         .fullScreenCover(isPresented:$showScan){CapturePreparationScreen(project:project)}
         .sheet(isPresented:$showMaps){MapLibraryView(onSelect:{maps.select($0);mapFocus=$0.center;mapFocusBounds=$0.bounds;mapFocusZoom=$0.area>10 ? 6:$0.area>1 ? 9:12;showGeo=true})}
         .sheet(isPresented:$showGPS){GPSStatusView(location:location)}
+        .sheet(isPresented:$showLayers){MapLayersView(layers:$mapLayers,records:records)}
         .sheet(isPresented:$showTerritory){TerritoryView(territory:territory,onSelect:{selectedPlace=$0;showGeo=true})}
         .sheet(item:$sitePlace){place in TerritoryPlaceView(place:place,onLocate:{selectedPlace=place;showGeo=true})}
         .sheet(isPresented:$showTools){toolsView}
@@ -110,6 +113,7 @@ struct WorkspaceView:View {
                 Button{geoZoom+=1}label:{Image(systemName:"plus").frame(width:44,height:44)}.accessibilityLabel("Приблизить").accessibilityIdentifier("map-zoom-in")
                 Button{geoZoom-=1}label:{Image(systemName:"minus").frame(width:44,height:44)}.accessibilityLabel("Отдалить").accessibilityIdentifier("map-zoom-out")
                 Button{mapFocusBounds=nil;mapFocus=nil;geoFit=UUID()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:44,height:44)}.accessibilityLabel("Показать весь план").accessibilityIdentifier("map-fit")
+                Button{showLayers=true}label:{Image(systemName:"square.3.layers.3d").frame(width:44,height:44)}.accessibilityLabel("Слои карты").accessibilityIdentifier("workspace-map-layers")
             }.padding(.horizontal,12).background(.regularMaterial,in:Capsule()).frame(maxWidth:300).padding(.horizontal,16).frame(maxWidth:.infinity,alignment:.trailing)
         }else{
         HStack(alignment:.top){
@@ -118,6 +122,7 @@ struct WorkspaceView:View {
                 HStack(spacing:6){
                     Button{showTerritory=true}label:{Label("Места",systemImage:"map").font(.caption.weight(.semibold)).padding(.horizontal,12).frame(minHeight:44).background(.white,in:Capsule())}.accessibilityIdentifier("workspace-territory")
                     Button{showGPS=true}label:{Label(location.accuracy.map{String(format:"± %.0f м",$0)} ?? "GPS…",systemImage:"location.circle").font(.caption.weight(.semibold)).padding(.horizontal,10).frame(minHeight:44).background(.white,in:Capsule())}.accessibilityLabel("Состояние GPS: "+location.message).accessibilityIdentifier("workspace-gps-status")
+                    Button{showLayers=true}label:{Image(systemName:mapLayers.allVisible ? "square.3.layers.3d":"line.3.horizontal.decrease.circle.fill").frame(width:44,height:44).background(.white,in:Circle())}.accessibilityLabel("Слои карты").accessibilityIdentifier("workspace-map-layers")
                 }
             }}
             Spacer()

@@ -154,12 +154,14 @@ struct MapLibrePlan:UIViewRepresentable {
             for record in parent.records {
                 guard let recordOrigin=record.origin else{continue}
                 func coordinate(_ point:[Double])->CLLocationCoordinate2D?{SurveyGeography.coordinate(point,origin:recordOrigin)}
-                if let point=record.point,let location=coordinate(point){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title.isEmpty ? "Полевой объект":record.title;a.kind="field";a.recordID=record.id;map.addAnnotation(a)}
+                if let point=record.point,let location=coordinate(point){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title.isEmpty ? "Полевой объект":record.title;a.kind="field";a.recordID=record.id;a.recordKind=record.kind;map.addAnnotation(a)}
                 if record.isSurvey{for part in record.surveyDisplayParts where part.count==1{if let location=coordinate(part[0]){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title+" · отдельная точка";a.kind="field";a.recordID=record.id;map.addAnnotation(a)}}}
                 for part in record.surveyDisplayParts where part.count>=2 {
                     var coords=part.compactMap(coordinate);guard coords.count==part.count else{continue}
                     if record.isConfirmedBoundary{coords.append(coords[0]);append("boundary-fill",coords);append("boundary-line",coords)}
                     else if record.isSurvey && record.status != "complete"{append("draft-line",coords)}
+                    else if record.kind=="road"{append("road-line",coords)}
+                    else if record.kind=="path"{append("path-line",coords)}
                     else{append("boundary-line",coords)}
                 }
             }
@@ -210,7 +212,8 @@ struct MapLibrePlan:UIViewRepresentable {
                 ("accuracy-fill",UIColor.systemBlue.withAlphaComponent(0.12),true),
                 ("boundary-fill",UIColor(red:0.25,green:0.5,blue:0.3,alpha:0.22),true),
                 ("accuracy-line",UIColor.systemBlue.withAlphaComponent(0.4),false),
-                ("boundary-line",green,false),("draft-line",.systemOrange,false),
+                ("boundary-line",green,false),("road-line",UIColor(red:0.08,green:0.35,blue:0.62,alpha:1),false),
+                ("path-line",UIColor(red:0.5,green:0.3,blue:0.12,alpha:1),false),("draft-line",.systemOrange,false),
                 ("track-line",green,false),("problem-line",.systemRed,false)]
             for (name,color,fill) in layers {
                 let id="field-survey-"+name,parts=geometry[name] ?? []
@@ -227,7 +230,12 @@ struct MapLibrePlan:UIViewRepresentable {
                     let source=MLNShapeSource(identifier:id,shape:collection,options:[.simplificationTolerance:0])
                     style.addSource(source)
                     if fill{let layer=MLNFillStyleLayer(identifier:id,source:source);layer.fillColor=NSExpression(forConstantValue:color);style.addLayer(layer)}
-                    else{let layer=MLNLineStyleLayer(identifier:id,source:source);layer.lineColor=NSExpression(forConstantValue:color);layer.lineWidth=NSExpression(forConstantValue:4);style.addLayer(layer)}
+                    else{
+                        // White casing keeps measured lines legible over forests,
+                        // buildings and raster roads without inventing continuity.
+                        if name != "accuracy-line"{let casing=MLNLineStyleLayer(identifier:id+"-casing",source:source);casing.lineColor=NSExpression(forConstantValue:UIColor.white.withAlphaComponent(0.9));casing.lineWidth=NSExpression(forConstantValue:7);style.addLayer(casing)}
+                        let layer=MLNLineStyleLayer(identifier:id,source:source);layer.lineColor=NSExpression(forConstantValue:color);layer.lineWidth=NSExpression(forConstantValue:4);style.addLayer(layer)
+                    }
                 }
                 renderedGeometry[name]=parts
             }
@@ -237,6 +245,14 @@ struct MapLibrePlan:UIViewRepresentable {
             let view=MLNAnnotationView(reuseIdentifier:nil),label=UILabel()
             if item.kind=="town" || item.kind=="gap"{label.text=item.title;label.font = .systemFont(ofSize:11,weight:.semibold);label.textColor = item.kind=="gap" ? .systemRed:.darkGray;label.backgroundColor=UIColor.white.withAlphaComponent(0.9);label.sizeToFit();view.frame=CGRect(x:0,y:0,width:label.bounds.width+8,height:22);label.frame=view.bounds.insetBy(dx:4,dy:2);view.isUserInteractionEnabled=false}
             else if let index=item.vertexIndex{let selected=item.kind=="vertex-selected",size:CGFloat=selected ? 30:10;view.frame=CGRect(x:0,y:0,width:size,height:size);view.backgroundColor=selected ? .systemBlue:.white;view.layer.cornerRadius=size/2;view.layer.borderWidth=2;view.layer.borderColor=UIColor.systemOrange.cgColor;label.text=selected ? "\(index+1)":"";label.font = .systemFont(ofSize:10,weight:.semibold);label.textColor = .white;label.textAlignment = .center;label.frame=view.bounds}
+            else if item.kind=="field",let kind=item.recordKind{
+                view.frame=CGRect(x:0,y:0,width:44,height:44)
+                let color:UIColor=["dump","obstacle","anomaly"].contains(kind) ? UIColor(red:0.58,green:0.29,blue:0.03,alpha:1):["entrance","container"].contains(kind) ? UIColor(red:0.08,green:0.35,blue:0.62,alpha:1):UIColor(red:0.04,green:0.36,blue:0.29,alpha:1)
+                let circle=UIView(frame:CGRect(x:4,y:4,width:36,height:36));circle.backgroundColor=color;circle.layer.cornerRadius=18;circle.layer.borderColor=UIColor.white.cgColor;circle.layer.borderWidth=2;circle.isUserInteractionEnabled=false
+                let symbol=SurveyFeature(rawValue:kind)?.symbol ?? (kind=="grave" ? "person.text.rectangle":kind=="room" ? "door.left.hand.open":"mappin")
+                let icon=UIImageView(image:UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:16,weight:.semibold)));icon.tintColor = .white;icon.contentMode = .scaleAspectFit;icon.frame=CGRect(x:10,y:10,width:24,height:24);icon.isUserInteractionEnabled=false
+                view.addSubview(circle);view.addSubview(icon);view.accessibilityIdentifier="field-marker-"+kind
+            }
             else{view.frame=CGRect(x:0,y:0,width:32,height:32);view.backgroundColor=item.kind=="gps" ? .systemBlue:item.kind=="field" ? .systemOrange:UIColor(red:0.16,green:0.35,blue:0.28,alpha:1);view.layer.cornerRadius=16;view.layer.borderColor=UIColor.white.cgColor;view.layer.borderWidth=2;label.text=item.kind=="gps" ? "●":item.kind=="field" ? "+":"•";label.textColor = .white;label.textAlignment = .center;label.frame=view.bounds}
             view.addSubview(label);view.isAccessibilityElement=item.kind != "town";view.accessibilityLabel=item.title;return view
         }
@@ -254,7 +270,7 @@ final class SurveyMapView:MLNMapView {
     var onLayout:((MLNMapView)->Void)?
     override func layoutSubviews(){super.layoutSubviews();onLayout?(self)}
 }
-final class TerritoryAnnotation:MLNPointAnnotation {var kind="site";var siteID:String?;var recordID:String?;var vertexIndex:Int?}
+final class TerritoryAnnotation:MLNPointAnnotation {var kind="site";var siteID:String?;var recordID:String?;var recordKind:String?;var vertexIndex:Int?}
 final class GPSAccuracyPolygon:MLNPolygon {}
 final class SurveyDraftPolyline:MLNPolyline {}
 final class SurveyProblemPolyline:MLNPolyline {}

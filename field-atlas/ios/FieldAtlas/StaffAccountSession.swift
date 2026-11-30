@@ -43,7 +43,8 @@ struct StaffAccountTask: Codable, Identifiable, Sendable {
 
 struct StaffAccountPermissions: Codable, Sendable {
     let locationRequired: Bool?
-    private enum CodingKeys: String, CodingKey { case locationRequired = "location_required" }
+    let personalAssistant: Bool?
+    private enum CodingKeys: String, CodingKey { case locationRequired = "location_required",personalAssistant = "personal_assistant" }
 }
 
 struct StaffAccountContext: Codable, Sendable {

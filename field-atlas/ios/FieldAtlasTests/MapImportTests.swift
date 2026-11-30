@@ -48,7 +48,7 @@ final class MapImportTests:XCTestCase {
         XCTAssertFalse(maps.isCurrent(package));XCTAssertTrue(maps.message.contains("отменён"))
         try Data("not a map".utf8).write(to:source);maps.importFile(source)
         for _ in 0..<200{if !maps.busy{break};try await Task.sleep(for:.milliseconds(25))}
-        XCTAssertTrue(maps.message.contains("не совпадает"));XCTAssertFalse(maps.isCurrent(package))
+        XCTAssertTrue(maps.message.contains("не совпадает"),maps.message);XCTAssertFalse(maps.isCurrent(package))
     }
     func testMapRequestsIdentifyTheAppAndRespectHTTPFreshness(){
         MapNetworking.configure()

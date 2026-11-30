@@ -337,6 +337,18 @@ final class FieldAtlasUITests: XCTestCase {
         tap(app.buttons["workspace-objects"]);capture("cemetery-markers")
         for title in ["Вход","Дерево","Свалка","Мусорный контейнер"]{XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@",title)).firstMatch.exists)}
     }
+    func testMapLayerVisibilityNeverRemovesTheCard(){
+        create("cemetery","Проверка слоёв")
+        tap(app.buttons["workspace-tools"]);let tree=app.buttons["marker-tree"];revealList(tree);tap(tree)
+        app.otherElements["survey-map"].firstMatch.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.4)).tap()
+        tap(app.buttons["Свернуть"]);let marker=app.descendants(matching:.any).matching(identifier:"field-marker-tree").firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout:8))
+        capture("map-tree-symbol")
+        tap(app.buttons["workspace-map-layers"]);tap(app.buttons["layer-objects"]);XCTAssertEqual(app.buttons["layer-objects"].value as? String,"Скрыт");capture("map-layers-legend");tap(app.buttons["К карте"])
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:marker)],timeout:5),.completed)
+        tap(app.buttons["workspace-objects"])
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Дерево")).firstMatch.exists)
+    }
     func testGravePhotoChecklistAndCameraCancelPreserveCard(){
         create("cemetery","Фото захоронения");tap(app.buttons["workspace-add"]);tap(app.buttons["wizard-next"])
         for role in ["overview","inscription","portrait"]{let row=app.buttons["photo-role-"+role];for _ in 0..<4{if row.isHittable{break};app.swipeUp()};XCTAssertTrue(row.isHittable)}
