@@ -31,8 +31,10 @@ targets:
       path: FieldAtlas/Info.plist
       properties:
         CFBundleDisplayName: Полевой атлас
+        CFBundleDevelopmentRegion: ru
+        CFBundleLocalizations: [ru]
         CFBundleShortVersionString: '0.8.0'
-        CFBundleVersion: '38'
+        CFBundleVersion: '39'
         CFBundleURLTypes:
           - CFBundleURLName: ru.archiverf.fieldatlas.oauth
             CFBundleURLSchemes: [archiverf-atlas]
