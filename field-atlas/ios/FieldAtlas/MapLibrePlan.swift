@@ -12,7 +12,7 @@ struct MapLibrePlan:UIViewRepresentable {
     var focus:GeoOrigin?=nil;var focusZoom:Double=12
     var focusBounds:[Double]?=nil
     var track:[[[Double]]]=[];var currentPosition:[Double]?=nil
-    var centerRequest=UUID();var zoomRequest=0;var fitRequest=UUID()
+    var centerRequest:UUID?=nil;var zoomRequest=0;var fitRequest:UUID?=nil
     var selectedPlace:TerritoryPlace?=nil
     var reviewPoints:[[Double]]=[];var selectedVertex:Int?=nil;var problemSegments:[[[Double]]]=[]
     var placing=false
@@ -52,6 +52,7 @@ struct MapLibrePlan:UIViewRepresentable {
         var parent:MapLibrePlan;weak var map:MLNMapView?
         var towns:[(String,CLLocationCoordinate2D)]=[]
         var initializedCamera=false
+        var renderedGeometry:[String:[[[Double]]]]=[:]
         var awaitingPosition:Bool
         init(_ parent:MapLibrePlan){self.parent=parent;awaitingPosition=parent.records.isEmpty && parent.origin==nil && parent.focus==nil}
         @objc func tap(_ gesture:UITapGestureRecognizer){
@@ -114,7 +115,7 @@ struct MapLibrePlan:UIViewRepresentable {
             map.setVisibleCoordinateBounds(MLNCoordinateBounds(sw:sw,ne:ne),edgePadding:UIEdgeInsets(top:min(130,map.bounds.height*0.15),left:32,bottom:min(230,map.bounds.height*0.3),right:64),animated:false)
             return true
         }
-        func mapView(_ mapView:MLNMapView,didFinishLoading style:MLNStyle){installBase(mapView);fitInitial(mapView);refresh(mapView)}
+        func mapView(_ mapView:MLNMapView,didFinishLoading style:MLNStyle){renderedGeometry=[:];installBase(mapView);fitInitial(mapView);refresh(mapView)}
         func mapViewDidFailLoadingMap(_ mapView:MLNMapView,withError error:Error){DispatchQueue.main.async{[weak self] in self?.parent.onMapError?()}}
         func installBase(_ map:MLNMapView){
             if parent.basemapStyleURL != nil{towns=[];return}
@@ -140,6 +141,13 @@ struct MapLibrePlan:UIViewRepresentable {
         func mapView(_ mapView:MLNMapView,regionDidChangeAnimated animated:Bool){refresh(mapView);let p=GeoOrigin(lat:mapView.centerCoordinate.latitude,lon:mapView.centerCoordinate.longitude);DispatchQueue.main.async{[weak self] in self?.parent.onMapCenter?(p)}}
         func refresh(_ map:MLNMapView){
             guard map.style != nil else{return}
+            // Keep measurement geometry in persistent style sources. Replacing
+            // every shape annotation on each layout/region callback briefly
+            // removes the very lines a person is trying to review.
+            var geometry:[String:[[[Double]]]]=[:]
+            func append(_ name:String,_ coordinates:[CLLocationCoordinate2D]){
+                geometry[name,default:[]].append(coordinates.map{[$0.longitude,$0.latitude]})
+            }
             if let existing=map.annotations{map.removeAnnotations(existing)}
             for record in parent.records {
                 guard let recordOrigin=record.origin else{continue}
@@ -148,12 +156,12 @@ struct MapLibrePlan:UIViewRepresentable {
                 if record.isSurvey{for part in record.surveyDisplayParts where part.count==1{if let location=coordinate(part[0]){let a=TerritoryAnnotation();a.coordinate=location;a.title=record.title+" · отдельная точка";a.kind="field";a.recordID=record.id;map.addAnnotation(a)}}}
                 for part in record.surveyDisplayParts where part.count>=2 {
                     var coords=part.compactMap(coordinate);guard coords.count==part.count else{continue}
-                    if record.isConfirmedBoundary{map.addAnnotation(MLNPolygon(coordinates:&coords,count:UInt(coords.count)))}
-                    else if record.isSurvey && record.status != "complete"{map.addAnnotation(SurveyDraftPolyline(coordinates:&coords,count:UInt(coords.count)))}
-                    else{map.addAnnotation(MLNPolyline(coordinates:&coords,count:UInt(coords.count)))}
+                    if record.isConfirmedBoundary{coords.append(coords[0]);append("boundary-fill",coords);append("boundary-line",coords)}
+                    else if record.isSurvey && record.status != "complete"{append("draft-line",coords)}
+                    else{append("boundary-line",coords)}
                 }
             }
-            for part in parent.track where part.count>=2{var coordinates=part.compactMap{SurveyGeography.coordinate($0,origin:parent.origin)};if coordinates.count==part.count{map.addAnnotation(MLNPolyline(coordinates:&coordinates,count:UInt(coordinates.count)))}}
+            for part in parent.track where part.count>=2{let coordinates=part.compactMap{SurveyGeography.coordinate($0,origin:parent.origin)};if coordinates.count==part.count{append("track-line",coordinates)}}
             let nonempty=parent.track.filter{!$0.isEmpty}
             for i in nonempty.indices.dropFirst(){
                 let a=nonempty[i-1].last!,b=nonempty[i][0]
@@ -161,8 +169,8 @@ struct MapLibrePlan:UIViewRepresentable {
                 let mark=TerritoryAnnotation();mark.kind="gap";mark.coordinate=c;mark.title="Разрыв \(i) · \(Int(SurveyGeometry.distance(a,b))) м";map.addAnnotation(mark)
             }
             for part in parent.problemSegments where part.count>=2{
-                var coordinates=part.compactMap{SurveyGeography.coordinate($0,origin:parent.origin)}
-                if coordinates.count==part.count{map.addAnnotation(SurveyProblemPolyline(coordinates:&coordinates,count:UInt(coordinates.count)))}
+                let coordinates=part.compactMap{SurveyGeography.coordinate($0,origin:parent.origin)}
+                if coordinates.count==part.count{append("problem-line",coordinates)}
             }
             var drawn:[CGPoint]=[]
             for i in parent.reviewPoints.indices {
@@ -175,10 +183,11 @@ struct MapLibrePlan:UIViewRepresentable {
                 let c=CLLocationCoordinate2D(latitude:p.lat,longitude:p.lon)
                 if let radius=parent.accuracy,radius>0,radius<=10000{
                     var circle=(0..<64).compactMap{i in SurveyGeography.coordinate([radius*cos(Double(i)*2 * .pi/64),radius*sin(Double(i)*2 * .pi/64)],origin:p)}
-                    map.addAnnotation(GPSAccuracyPolygon(coordinates:&circle,count:UInt(circle.count)))
+                    if let first=circle.first{circle.append(first);append("accuracy-fill",circle);append("accuracy-line",circle)}
                 }
                 let a=TerritoryAnnotation();a.kind="gps";a.coordinate=c;a.title="Моё положение";map.addAnnotation(a)
             }else if let p=parent.currentPosition,let c=SurveyGeography.coordinate(p,origin:parent.origin){let a=TerritoryAnnotation();a.kind="gps";a.coordinate=c;a.title="Моё положение";map.addAnnotation(a)}
+            renderGeometry(map,geometry)
             let important:Set<String>=["Вытегра","Ошта","Анненский Мост","Саминский Погост","Янишево"]
             for (name,coordinate) in towns where map.zoomLevel>=11 || important.contains(name){
                 let point=map.convert(coordinate,toPointTo:map);guard map.bounds.insetBy(dx:-80,dy:-30).contains(point)else{continue}
@@ -191,6 +200,35 @@ struct MapLibrePlan:UIViewRepresentable {
             let meters=map.metersPerPoint(atLatitude:map.centerCoordinate.latitude)*100
             let label=meters>=1000 ? String(format:"100 пт ≈ %.1f км",meters/1000):String(format:"100 пт ≈ %.0f м",meters)
             DispatchQueue.main.async{[weak self] in self?.parent.onScale?(label)}
+        }
+        private func renderGeometry(_ map:MLNMapView,_ geometry:[String:[[[Double]]]]){
+            guard let style=map.style else{return}
+            let green=UIColor(red:0.05,green:0.4,blue:0.28,alpha:1)
+            let layers:[(String,UIColor,Bool)]=[
+                ("accuracy-fill",UIColor.systemBlue.withAlphaComponent(0.12),true),
+                ("boundary-fill",UIColor(red:0.25,green:0.5,blue:0.3,alpha:0.22),true),
+                ("accuracy-line",UIColor.systemBlue.withAlphaComponent(0.4),false),
+                ("boundary-line",green,false),("draft-line",.systemOrange,false),
+                ("track-line",green,false),("problem-line",.systemRed,false)]
+            for (name,color,fill) in layers {
+                let id="field-survey-"+name,parts=geometry[name] ?? []
+                let existing=style.source(withIdentifier:id) as? MLNShapeSource
+                if existing != nil && renderedGeometry[name]==parts{continue}
+                let shapes:[MLNShape]=parts.map{part in
+                    var coordinates=part.map{CLLocationCoordinate2D(latitude:$0[1],longitude:$0[0])}
+                    if fill{return MLNPolygon(coordinates:&coordinates,count:UInt(coordinates.count))}
+                    return MLNPolyline(coordinates:&coordinates,count:UInt(coordinates.count))
+                }
+                let collection=MLNShapeCollection(shapes:shapes)
+                if let existing{existing.shape=collection}
+                else{
+                    let source=MLNShapeSource(identifier:id,shape:collection,options:[.simplificationTolerance:0])
+                    style.addSource(source)
+                    if fill{let layer=MLNFillStyleLayer(identifier:id,source:source);layer.fillColor=NSExpression(forConstantValue:color);style.addLayer(layer)}
+                    else{let layer=MLNLineStyleLayer(identifier:id,source:source);layer.lineColor=NSExpression(forConstantValue:color);layer.lineWidth=NSExpression(forConstantValue:4);style.addLayer(layer)}
+                }
+                renderedGeometry[name]=parts
+            }
         }
         func mapView(_ mapView:MLNMapView,viewFor annotation:MLNAnnotation)->MLNAnnotationView? {
             guard let item=annotation as? TerritoryAnnotation else{return nil}

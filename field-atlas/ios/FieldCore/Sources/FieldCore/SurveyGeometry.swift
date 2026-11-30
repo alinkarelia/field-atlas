@@ -105,16 +105,23 @@ public enum SurveyGeometry {
         return ((x<=e && y >= -e)||(y<=e && x >= -e)) && ((u<=e && v >= -e)||(v<=e && u >= -e))
     }
     /// Explicit preview only. No convex hull, loop deletion or conversion of a bow tie to a filled polygon.
-    public static func simplified(_ input:[[Double]],tolerance:Double,closed:Bool)->[[Double]] {
+    public static func simplified(_ input:[[Double]],tolerance:Double,closed:Bool,preserveEndpoint:Bool=false)->[[Double]] {
         let p=normalized(input,closed:closed)
-        guard p.count>3,p.allSatisfy({$0.count==2 && $0.allSatisfy(\.isFinite)}),tolerance.isFinite,tolerance>0 else{return p}
+        func preservingEndpoint(_ result:[[Double]])->[[Double]]{
+            guard closed,preserveEndpoint,let last=input.last,let end=result.last,last.count==2,end.count==2,last.allSatisfy(\.isFinite),distance(last,end)>0.001 else{return result}
+            return result+[last]
+        }
+        guard p.count>3,p.allSatisfy({$0.count==2 && $0.allSatisfy(\.isFinite)}),tolerance.isFinite,tolerance>0 else{return preservingEndpoint(p)}
         if !closed {return simplifyOpen(p,tolerance:tolerance)}
         let far=p.indices.max(by:{distance(p[0],p[$0])<distance(p[0],p[$1])}) ?? 0
-        guard far>0 else{return p}
+        guard far>0 else{return preservingEndpoint(p)}
         let a=simplifyOpen(Array(p[0...far]),tolerance:tolerance)
         let b=simplifyOpen(Array(p[far...])+[p[0]],tolerance:tolerance)
         let result=Array(a.dropLast())+Array(b.dropLast())
-        return result.count>=3 ? result:p
+        // A ring representation may omit its closing fix. An editable GPS
+        // measurement must retain the actual endpoint, or a fully walked edge
+        // would incorrectly become a long, unmeasured closing gap.
+        return preservingEndpoint(result.count>=3 ? result:p)
     }
     private static func simplifyOpen(_ p:[[Double]],tolerance:Double)->[[Double]] {
         guard p.count>2 else{return p}

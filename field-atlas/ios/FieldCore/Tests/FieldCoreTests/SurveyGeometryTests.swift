@@ -2,6 +2,23 @@ import XCTest
 @testable import FieldCore
 
 final class SurveyGeometryTests:XCTestCase {
+    func testSimplifyingClosedMeasurementKeepsItsRealClosingFix(){
+        let raw=[[0.0,0],[50,0],[100,0],[100,100],[0,100],[0,50],[0,0]]
+        let proposal=SurveyGeometry.simplified(raw,tolerance:2,closed:true,preserveEndpoint:true)
+        XCTAssertEqual(proposal.first,raw.first);XCTAssertEqual(proposal.last,raw.last)
+        XCTAssertEqual(SurveyGeometry.distance(proposal.first!,proposal.last!),0)
+        XCTAssertTrue(SurveyGeometry.analyze(proposal,closed:true).canConfirm)
+        XCTAssertEqual(proposal.count,5)
+    }
+    func testSimplifyingNearlyClosedMeasurementKeepsUnmeasuredGapHonest(){
+        for gap in [2.0,30.0]{
+            let raw=[[0.0,0],[50,0],[100,0],[100,100],[0,100],[0,50],[0,gap]]
+            let proposal=SurveyGeometry.simplified(raw,tolerance:2,closed:true,preserveEndpoint:true)
+            XCTAssertEqual(proposal.last,raw.last)
+            XCTAssertEqual(SurveyGeometry.distance(proposal.first!,proposal.last!),gap)
+            XCTAssertTrue(SurveyGeometry.analyze(proposal,closed:true).canConfirm)
+        }
+    }
     func testTenThousandPointPerimeterRemainsInteractive(){
         let points=(0..<10000).map{i->[Double] in let angle=Double(i)*2 * Double.pi/10000;return [1000*cos(angle),1000*sin(angle)]}
         let start=Date(),result=SurveyGeometry.analyze(points,closed:true)

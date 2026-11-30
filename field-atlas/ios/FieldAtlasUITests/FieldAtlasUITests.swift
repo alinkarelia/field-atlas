@@ -229,8 +229,16 @@ final class FieldAtlasUITests: XCTestCase {
         let topInset=min(150,editorMap.frame.height*0.18)/max(1,editorMap.frame.height)
         assertVisibleSurveyLine(map:editorMap,midpoint:CGVector(dx:0.5,dy:topInset))
         capture("synthetic-263-recovered-editor")
-        tap(app.buttons["survey-simplify"]);XCTAssertTrue(app.buttons["survey-apply-simplification"].waitForExistence(timeout:10));capture("synthetic-jitter-preview");tap(app.buttons["survey-apply-simplification"])
-        let ack=app.switches["survey-ack-gaps"];if ack.exists{tap(ack)}
+        tap(app.buttons["survey-simplify"]);XCTAssertTrue(app.buttons["survey-apply-simplification"].waitForExistence(timeout:10))
+        let proposalMap=app.otherElements["survey-proposal-map"].firstMatch
+        XCTAssertTrue(proposalMap.waitForExistence(timeout:5))
+        assertVisibleSurveyLine(map:proposalMap,midpoint:CGVector(dx:0.5,dy:min(150,proposalMap.frame.height*0.18)/max(1,proposalMap.frame.height)))
+        capture("synthetic-jitter-preview");tap(app.buttons["survey-apply-simplification"])
+        let applied=NSPredicate(format:"label == %@","5 точек")
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:applied,object:app.staticTexts["survey-point-count"])],timeout:5),.completed)
+        XCTAssertFalse(app.buttons["survey-ack-gaps"].exists,"Simplifying an exactly closed GPS walk must not invent a 130m closing gap")
+        assertVisibleSurveyLine(map:editorMap,midpoint:CGVector(dx:0.5,dy:min(150,editorMap.frame.height*0.18)/max(1,editorMap.frame.height)))
+        capture("synthetic-263-after-simplification")
         XCTAssertTrue(app.buttons["survey-confirm"].isEnabled);tap(app.buttons["survey-confirm"]);tap(app.buttons["workspace-objects"])
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Могила без готовой границы")).firstMatch.exists)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Граница 1")).firstMatch.exists);capture("saved-boundary-and-independent-grave")
@@ -261,7 +269,9 @@ final class FieldAtlasUITests: XCTestCase {
     func testGapLineIsSavedAndConnectionsRequireReview(){
         startSurveyFixture("gaps","Разрывы маршрута");capture("synthetic-gps-gap-labelled")
         tap(app.buttons["track-save"]);XCTAssertFalse(app.buttons["survey-confirm"].isEnabled)
-        XCTAssertTrue(app.switches["survey-ack-gaps"].exists);tap(app.switches["survey-ack-gaps"])
+        let ack=app.buttons["survey-ack-gaps"];XCTAssertTrue(ack.exists);tap(ack)
+        let checked=NSPredicate(format:"value == %@","Проверено")
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:checked,object:ack)],timeout:5),.completed)
         XCTAssertTrue(app.buttons["survey-confirm"].isEnabled);capture("gap-line-review");tap(app.buttons["survey-confirm"])
         tap(app.buttons["workspace-objects"]);XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Дорога 1")).firstMatch.exists)
     }

@@ -103,7 +103,12 @@ struct SurveyReviewView:View {
                     Text(selected.map{"Точка \($0+1) · "+(mode=="move" ? "укажите новое место":mode=="insert" ? "вставьте следующую":"выбрана")} ?? (draft.points.isEmpty ? "Коснитесь карты: первая точка":"Коснитесь точки для правки")).font(.caption).frame(maxWidth:.infinity).accessibilityIdentifier("survey-selection")
                     Button{if !draft.points.isEmpty{selectVertex(min(draft.points.count-1,(selected ?? -1)+1))}}label:{Image(systemName:"chevron.right").frame(width:44,height:44)}.accessibilityLabel("Следующая точка").accessibilityIdentifier("survey-next")
                 }
-                if requiresAcknowledgment{Toggle("Проверены разрывы (\(gapCount))\(closed ? " и замыкание \(Int(closingDistance)) м":"")",isOn:$acknowledged).font(.caption).accessibilityIdentifier("survey-ack-gaps")}
+                if requiresAcknowledgment{
+                    Button{acknowledged.toggle()}label:{
+                        Label("Проверены разрывы (\(gapCount))\(closed ? " и замыкание \(Int(closingDistance)) м":"")",systemImage:acknowledged ? "checkmark.square.fill":"square")
+                            .font(.subheadline).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("survey-ack-gaps").accessibilityValue(acknowledged ? "Проверено":"Не проверено")
+                }
                 if showDetails{
                     Text("Зелёным показан исходный обход; оранжевым — редактируемая линия; красным — пересечения. Исходные точки не удаляются при правках.").font(.caption)
                     Text("Разрывы GPS: \(gapCount). Касание карты перемещает только выбранную точку в режиме перемещения.").font(.caption)
@@ -145,14 +150,14 @@ struct SurveyReviewView:View {
     }
     private func undo(){guard let previous=history.last else{return};do{try store.save(previous);history.removeLast();draft=previous;analysis=SurveyGeometry.analyze(draft.points,closed:closed);selected=nil;acknowledged=false;notice=nil}catch{notice=error.localizedDescription}}
     private func prepareProposal(){
-        proposalParts=closed ? [SurveyGeometry.simplified(draft.points,tolerance:2,closed:true)]:parts.map{SurveyGeometry.simplified($0,tolerance:2,closed:false)}
+        proposalParts=closed ? [SurveyGeometry.simplified(draft.points,tolerance:2,closed:true,preserveEndpoint:true)]:parts.map{SurveyGeometry.simplified($0,tolerance:2,closed:false)}
         proposal=proposalParts.flatMap{$0};showProposal=true
     }
     private var proposalView:some View {
         NavigationStack{VStack(spacing:12){
             let proposed=SurveyGeometry.analyze(proposal,closed:closed)
             var record:Observation{var r=preview;r.points=proposal;r.segments=closed ? reviewParts(proposal):proposalParts;return r}
-            if let origin=draft.origin{MapLibrePlan(records:[record],origin:origin,basemapStyleURL:maps.styleURL,track:[draft.points],problemSegments:proposed.highlightedSegments)}
+            if let origin=draft.origin{MapLibrePlan(records:[record],origin:origin,accessibilityID:"survey-proposal-map",basemapStyleURL:maps.styleURL,track:[draft.points],problemSegments:proposed.highlightedSegments)}
             else{LocalPlan(records:[record],track:[draft.points],controlsTopInset:12,onPick:{_ in})}
             VStack(alignment:.leading,spacing:10){Text("\(draft.points.count) → \(proposal.count) точек · допуск 2 м").font(.headline);Text("Это предложение для мелкого дрожания. Большие петли и пропуски не исправляются автоматически. Сравните оранжевую линию с исходной зелёной.").font(.subheadline)
                 if !proposed.canConfirm{Text("После упрощения ещё нужны правки: \(proposed.problems.first?.title ?? "")").foregroundStyle(.orange).font(.caption)}
