@@ -35,6 +35,8 @@ enum Palette {
 struct ProjectHome:View {
     @EnvironmentObject var store:AppStore
     @EnvironmentObject var maps:MapPackageStore
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var selected:FieldProject?
     @State private var creating:ProjectKind?
     @State private var title=""
@@ -58,12 +60,12 @@ struct ProjectHome:View {
                             }.buttonStyle(.plain).accessibilityIdentifier("home-maps")
                             VStack(alignment:.leading,spacing:12){
                                 Text("Что будем исследовать?").font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
-                                LazyVGrid(columns:[GridItem(.adaptive(minimum:148),spacing:12)],spacing:12){ForEach(ProjectKind.allCases){kind in
+                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12,alignment:.top),count:textSize.isAccessibilitySize ? 1:sizeClass == .regular ? 4:2),spacing:12){ForEach(ProjectKind.allCases){kind in
                                     Button{title="";creating=kind}label:{
                                         VStack(alignment:.leading,spacing:12){
                                             HStack{Image(systemName:kind.symbol).font(.title3).foregroundStyle(kind.fieldColor).frame(width:40,height:40).background(kind.fieldColor.opacity(0.10),in:Circle());Spacer();Image(systemName:"plus").font(.caption.weight(.bold)).foregroundStyle(kind.fieldColor)}
-                                            Text(kind.title).font(.headline).foregroundStyle(Palette.ink).fixedSize(horizontal:false,vertical:true)
-                                            Text(kind.subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                                            Text(kind.title).font(.headline).foregroundStyle(Palette.ink).lineLimit(2,reservesSpace:true).frame(maxWidth:.infinity,alignment:.leading)
+                                            Text(kind.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2,reservesSpace:true).frame(maxWidth:.infinity,alignment:.leading)
                                         }.frame(maxWidth:.infinity,minHeight:120,alignment:.topLeading).padding(16).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(alignment:.bottom){kind.fieldColor.frame(height:3).padding(.horizontal,18)}.clipShape(RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.line,lineWidth:0.7))
                                     }.buttonStyle(.plain).accessibilityIdentifier("project-kind-"+kind.rawValue)
                                 }}
@@ -81,7 +83,7 @@ struct ProjectHome:View {
                                 ForEach(projects){project in projectRow(project)}
                             }
                         }.padding(20).frame(maxWidth:900)
-                    }.background(Palette.paper).navigationTitle("Полевой атлас").navigationBarTitleDisplayMode(.inline)
+                    }.accessibilityIdentifier("home-scroll").scrollDismissesKeyboard(.interactively).background(Palette.paper).navigationTitle("Полевой атлас").navigationBarTitleDisplayMode(.inline)
                     .toolbar{
                         ToolbarItem(placement:.topBarLeading){Button{showAccount=true}label:{Image(systemName:"person.crop.circle")}.accessibilityLabel("Учётная запись сайта").accessibilityIdentifier("website-account")}
                         ToolbarItem(placement:.topBarTrailing){Button{showTransfer=true}label:{Image(systemName:"icloud.and.arrow.up")}.accessibilityLabel("Передача материалов")}

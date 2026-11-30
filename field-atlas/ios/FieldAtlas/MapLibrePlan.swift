@@ -202,7 +202,7 @@ struct MapLibrePlan:UIViewRepresentable {
             }
             guard initializedCamera else{return}
             let meters=map.metersPerPoint(atLatitude:map.centerCoordinate.latitude)*100
-            let label=meters>=1000 ? String(format:"100 пт ≈ %.1f км",meters/1000):String(format:"100 пт ≈ %.0f м",meters)
+            let label=meters>=1000 ? String(format:"≈ %.1f км",meters/1000):String(format:"≈ %.0f м",meters)
             DispatchQueue.main.async{[weak self] in self?.parent.onScale?(label)}
         }
         private func renderGeometry(_ map:MLNMapView,_ geometry:[String:[[[Double]]]]){

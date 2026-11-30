@@ -30,7 +30,7 @@ struct WorkspaceView:View {
     @State private var mapFocusBounds:[Double]?
     @State private var sitePlace:TerritoryPlace?
     @State private var selectedPlace:TerritoryPlace?
-    @State private var geoScale="Карта округа"
+    @State private var geoScale=""
     @State private var geoZoom=0
     @State private var geoFit=UUID()
     @State private var notice:String?
@@ -107,7 +107,7 @@ struct WorkspaceView:View {
     @ViewBuilder private var geoControls:some View {
         if compact {
             HStack(spacing:4){
-                if !busyMap{Text(geoScale).font(.caption2).lineLimit(1).accessibilityIdentifier("map-scale")}
+                if !busyMap && !geoScale.isEmpty{MapScaleBar(label:geoScale).allowsHitTesting(false)}
                 Spacer(minLength:4)
                 Button{mapFocus=nil;mapFocusBounds=nil;location.locate();centerRequest=UUID()}label:{Image(systemName:"location").frame(width:44,height:44)}.accessibilityLabel("Моё положение").accessibilityIdentifier("map-locate")
                 Button{geoZoom+=1}label:{Image(systemName:"plus").frame(width:44,height:44)}.accessibilityLabel("Приблизить").accessibilityIdentifier("map-zoom-in")
@@ -127,7 +127,7 @@ struct WorkspaceView:View {
             }}
             Spacer()
             VStack(spacing:4){Button{geoZoom+=1}label:{Image(systemName:"plus").frame(width:44,height:44)}.accessibilityLabel("Приблизить").accessibilityIdentifier("map-zoom-in");Button{geoZoom-=1}label:{Image(systemName:"minus").frame(width:44,height:44)}.accessibilityLabel("Отдалить").accessibilityIdentifier("map-zoom-out");Button{mapFocusBounds=nil;mapFocus=nil;geoFit=UUID()}label:{Image(systemName:"arrow.up.left.and.arrow.down.right").frame(width:44,height:44)}.accessibilityLabel("Показать весь план").accessibilityIdentifier("map-fit")}.background(.regularMaterial,in:Capsule())
-        }.overlay(alignment:.bottomLeading){if !busyMap{Text(geoScale).font(.caption2).padding(6).background(.regularMaterial,in:Capsule()).offset(y:28).allowsHitTesting(false).accessibilityIdentifier("map-scale")}}.padding(.horizontal,16)
+        }.overlay(alignment:.bottomLeading){if !busyMap && !geoScale.isEmpty{MapScaleBar(label:geoScale).offset(y:40).allowsHitTesting(false)}}.padding(.horizontal,16)
         }
     }
     private func selectGeographic(_ coordinate:[Double]){

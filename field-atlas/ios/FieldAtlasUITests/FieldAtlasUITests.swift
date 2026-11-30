@@ -45,7 +45,8 @@ final class FieldAtlasUITests: XCTestCase {
     }
     private func tap(_ element:XCUIElement,file:StaticString=#filePath,line:UInt=#line){XCTAssertTrue(element.waitForExistence(timeout:12),file:file,line:line);XCTAssertTrue(element.isHittable,file:file,line:line);element.tap()}
     private func revealProject(_ element:XCUIElement){
-        let scroll=app.scrollViews.firstMatch
+        let scroll=app.scrollViews["home-scroll"]
+        XCTAssertTrue(scroll.exists)
         for _ in 0..<6 {
             if element.exists && element.isHittable { return }
             scroll.swipeUp()
@@ -106,7 +107,7 @@ final class FieldAtlasUITests: XCTestCase {
         create("land","Дачный участок");tap(app.buttons["К проектам"])
         let search=app.textFields["home-project-search"];revealProject(search);tap(search);search.typeText("Учёт")
         let found=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'home-project-' AND label CONTAINS %@","Учёт захоронений")).firstMatch
-        revealProject(found);tap(found);XCTAssertTrue(app.buttons["workspace-boundary"].exists)
+        revealProject(found);tap(found);XCTAssertTrue(app.buttons["workspace-boundary"].waitForExistence(timeout:5))
         tap(app.buttons["К проектам"]);revealProject(search)
         tap(app.buttons["Очистить поиск"])
         let filter=app.buttons["home-filter-land"];if !filter.isHittable{app.scrollViews["home-project-filters"].swipeLeft()};tap(filter)
@@ -120,7 +121,13 @@ final class FieldAtlasUITests: XCTestCase {
         let package=app.buttons["workspace-map-downloads"]
         let ready=NSPredicate(format:"label CONTAINS %@","контрольный фрагмент")
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:package)],timeout:15),.completed)
-        XCTAssertTrue(app.buttons["workspace-add"].isHittable);XCTAssertTrue(app.links["map-attribution"].exists)
+        XCTAssertTrue(app.buttons["workspace-add"].isHittable)
+        // SwiftUI exposes Link as a Button on these iOS versions. Verify the
+        // actual labelled control and its visible bounds, not a UIKit role.
+        let attribution=app.descendants(matching:.any).matching(identifier:"map-attribution").firstMatch
+        XCTAssertTrue(attribution.waitForExistence(timeout:5))
+        XCTAssertTrue(attribution.isHittable)
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(attribution.frame))
         capture("detailed-offline-map-workspace")
         tap(app.buttons["workspace-boundary"]);tap(app.buttons["track-start-manual"])
         let map=app.otherElements["survey-map"]

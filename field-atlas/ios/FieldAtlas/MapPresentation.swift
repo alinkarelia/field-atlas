@@ -45,3 +45,17 @@ struct MapAttribution:View {
             .accessibilityIdentifier("map-attribution")
     }
 }
+
+/// The segment has the same 100-point width used for the map's ground distance.
+struct MapScaleBar:View {
+    let label:String
+    var body:some View {
+        VStack(spacing:2){
+            Text(label).font(.system(size:10)).lineLimit(1)
+            HStack(spacing:0){Rectangle().frame(width:1,height:6);Rectangle().frame(height:1);Rectangle().frame(width:1,height:6)}.frame(width:100)
+        }.foregroundStyle(Palette.ink).padding(.horizontal,7).padding(.vertical,4)
+            .background(.white.opacity(0.92),in:RoundedRectangle(cornerRadius:6))
+            .accessibilityElement(children:.ignore).accessibilityLabel("Масштаб карты: "+label)
+            .accessibilityIdentifier("map-scale")
+    }
+}
