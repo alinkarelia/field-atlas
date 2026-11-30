@@ -54,7 +54,7 @@ final class MapImportTests:XCTestCase {
         MapNetworking.configure()
         let request=NSMutableURLRequest(url:URL(string:"https://tile.openstreetmap.org/12/2400/1160.png")!)
         request.setValue("GenericSDK",forHTTPHeaderField:"User-Agent")
-        let result=MapNetworking.shared.atlasRequest(request)
+        let result=MapNetworking.shared.willSend(request)
         XCTAssertEqual(result.value(forHTTPHeaderField:"User-Agent"),MapNetworking.userAgent)
         XCTAssertNil(result.value(forHTTPHeaderField:"Cache-Control"));XCTAssertNil(result.value(forHTTPHeaderField:"Pragma"))
         XCTAssertEqual(MLNNetworkConfiguration.sharedManager.sessionConfiguration.requestCachePolicy,.useProtocolCachePolicy)

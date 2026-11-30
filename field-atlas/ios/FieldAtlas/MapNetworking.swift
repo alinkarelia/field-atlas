@@ -16,8 +16,7 @@ final class MapNetworking:NSObject,MLNNetworkConfigurationDelegate {
         MLNNetworkConfiguration.sharedManager.delegate=shared
     }()
     static func configure(){_ = configured}
-    @objc(willSendRequest:)
-    func atlasRequest(_ request:NSMutableURLRequest)->NSMutableURLRequest {
+    func willSend(_ request:NSMutableURLRequest)->NSMutableURLRequest {
         request.setValue(Self.userAgent,forHTTPHeaderField:"User-Agent")
         // Do not add cache-bypass headers: respect server expiry and ETags.
         return request
