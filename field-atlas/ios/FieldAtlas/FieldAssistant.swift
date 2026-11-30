@@ -99,6 +99,14 @@ struct FieldAssistantView: View {
     var photo: PhotoAttachment? = nil
     var onReading: ((String, String) -> Void)? = nil
     private var personalAvailable:Bool{account.context?.permissions?.personalAssistant==true}
+    private var nextStep:(title:String,question:String){
+        switch project.type{
+        case .cemetery:return ("Как продолжить учёт захоронений?","Объясни следующий шаг работы на кладбище по контексту: граница, пути, метки, карточка захоронения и фотографии.")
+        case .interior:return ("Как составить план помещения?","Подскажи следующий шаг съёмки помещения: стены, пол, потолок, двери, окна и проёмы; как проверить размеры и переход между комнатами и этажами?")
+        case .exterior:return ("Как снять здание снаружи?","Подскажи следующий шаг съёмки фасада: границы секторов, перекрытие, входы, окна, детали и контроль пропущенных поверхностей.")
+        case .land:return ("Как обследовать участок?","Подскажи следующий шаг обследования участка: граница, дороги, тропинки, деревья, строения и фотографии. Учитывай точность GPS и сохранённый контекст.")
+        }
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -131,9 +139,13 @@ struct FieldAssistantView: View {
                 Section("2 · Вопрос и выбранные материалы") {
                     TextField("Что нужно проверить?", text: $question, axis: .vertical).lineLimit(3...7)
                     if photo == nil {
-                        Button("Что делать дальше на кладбище?") { question = "Объясни следующий шаг работы на кладбище по контексту: граница, пути, метки, карточка захоронения и фотографии." }
+                        Button(nextStep.title) { question = nextStep.question }
                         Button("Как доснять пропущенный участок?") { question = "Как доснять пропущенный участок и обеспечить перекрытие с соседним сектором?" }
-                        Button("Как прочитать стёртую надпись?") { question = "Как безопасно снять плохо читаемую могильную плиту, не повреждая её?" }
+                        if project.type == .cemetery{
+                            Button("Как прочитать стёртую надпись?") { question = "Как безопасно снять плохо читаемую могильную плиту, не повреждая её?" }
+                        }else{
+                            Button("Как улучшить снимки деталей?") { question = "Как снять мелкие детали и надписи для проекта «\(project.type.title)»: свет, резкость, масштаб и дополнительные ракурсы?" }
+                        }
                     }
                     Toggle("Отправить выбранный вопрос и материалы x0", isOn: $consent)
                     Button("Спросить x0") { assistant.ask(question: question, context: context, taskID: taskID, scope:scope, photo: photo, project: project, store: store, account: account) }
