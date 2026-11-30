@@ -132,9 +132,17 @@ final class FieldAtlasUITests: XCTestCase {
         let menu=app.descendants(matching:.any).matching(identifier:"home-filter-menu").firstMatch
         if menu.exists{
             revealProject(menu);tap(menu)
-            let identifiedOption=app.descendants(matching:.any).matching(identifier:"home-filter-option-land").firstMatch
-            // Native menu actions can expose only their visible title.
-            tap(identifiedOption.exists ? identifiedOption:app.buttons["Участок"])
+            // UIKit can retain a non-interactive SwiftUI menu representation with
+            // the same identifier. Select the rendered action button, not any node.
+            let options=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@","home-filter-option-land","Участок"))
+            let visibleAction:()->XCUIElement? = {
+                options.allElementsBoundByIndex.first{button in
+                    button.isHittable && !button.frame.isEmpty && self.app.windows.firstMatch.frame.contains(button.frame)
+                }
+            }
+            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in visibleAction() != nil},object:nil)],timeout:8),.completed)
+            guard let option=visibleAction() else{XCTFail("No visible project filter action: "+options.debugDescription);return}
+            tap(option)
             XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@","Участок"),object:menu)],timeout:5),.completed)
         }else{
             let filter=app.buttons["home-filter-land"];revealProject(filter);tap(filter)
