@@ -76,7 +76,17 @@ struct ProjectHome:View {
                                 if !store.state.projects.isEmpty{
                                     HStack{Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField("Найти проект",text:$query).accessibilityIdentifier("home-project-search");if !query.isEmpty{Button{query=""}label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel("Очистить поиск")}}
                                         .padding(12).background(.white,in:RoundedRectangle(cornerRadius:12))
-                                    ScrollView(.horizontal,showsIndicators:false){HStack(spacing:8){projectFilter(nil);ForEach(ProjectKind.allCases){projectFilter($0)}}}.accessibilityIdentifier("home-project-filters")
+                                    ViewThatFits(in:.horizontal){
+                                        HStack(spacing:8){projectFilter(nil);ForEach(ProjectKind.allCases){projectFilter($0)}}.fixedSize(horizontal:true,vertical:false)
+                                        Menu{
+                                            projectFilterOption(nil)
+                                            ForEach(ProjectKind.allCases){projectFilterOption($0)}
+                                        }label:{
+                                            HStack{Label(filter?.title ?? "Все проекты",systemImage:"line.3.horizontal.decrease.circle");Spacer();Image(systemName:"chevron.down")}
+                                                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.green)
+                                                .padding(.horizontal,14).frame(minHeight:44).background(.white,in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
+                                        }.accessibilityIdentifier("home-filter-menu").accessibilityLabel("Тип проектов").accessibilityValue(filter?.title ?? "Все проекты")
+                                    }
                                 }
                                 if store.state.projects.isEmpty{Text("Выберите вид работы выше. Сначала создаётся проект, затем в него добавляются обходы, карточки и съёмки.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical,8)}
                                 else if projects.isEmpty{ContentUnavailableView.search(text:query)}
@@ -98,7 +108,10 @@ struct ProjectHome:View {
         .alert("Не удалось выполнить операцию",isPresented:Binding(get:{store.error != nil},set:{if !$0{store.error=nil}})){Button("Понятно"){store.error=nil}}message:{Text(store.error ?? "")}
     }
     private func projectFilter(_ kind:ProjectKind?)->some View {
-        Button{filter=kind}label:{Text(kind?.title ?? "Все").font(.caption.weight(.semibold)).padding(.horizontal,13).frame(minHeight:44).foregroundStyle(filter==kind ? .white:Palette.ink).background(filter==kind ? Palette.green:.white,in:Capsule()).overlay(Capsule().stroke(Palette.line,lineWidth:filter==kind ? 0:1))}.buttonStyle(.plain).accessibilityIdentifier("home-filter-"+(kind?.rawValue ?? "all"))
+        Button{filter=kind}label:{Text(kind?.title ?? "Все").font(.caption.weight(.semibold)).padding(.horizontal,13).frame(minHeight:44).foregroundStyle(filter==kind ? .white:Palette.ink).background(filter==kind ? Palette.green:.white,in:Capsule()).overlay(Capsule().stroke(Palette.line,lineWidth:filter==kind ? 0:1))}.buttonStyle(.plain).accessibilityIdentifier("home-filter-"+(kind?.rawValue ?? "all")).accessibilityValue(filter==kind ? "Выбран":"Не выбран")
+    }
+    private func projectFilterOption(_ kind:ProjectKind?)->some View {
+        Button{filter=kind}label:{Label(kind?.title ?? "Все проекты",systemImage:filter==kind ? "checkmark":kind?.symbol ?? "square.grid.2x2")}.accessibilityIdentifier("home-filter-option-"+(kind?.rawValue ?? "all"))
     }
     private func projectRow(_ project:FieldProject)->some View {
         let records=store.records(project.id)

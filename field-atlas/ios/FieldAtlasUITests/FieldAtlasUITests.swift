@@ -110,9 +110,21 @@ final class FieldAtlasUITests: XCTestCase {
         revealProject(found);tap(found);XCTAssertTrue(app.buttons["workspace-boundary"].waitForExistence(timeout:5))
         tap(app.buttons["К проектам"]);revealProject(search)
         tap(app.buttons["Очистить поиск"])
-        let filter=app.buttons["home-filter-land"];if !filter.isHittable{app.scrollViews["home-project-filters"].swipeLeft()};tap(filter)
+        let menu=app.descendants(matching:.any).matching(identifier:"home-filter-menu").firstMatch
+        if menu.exists{
+            revealProject(menu);tap(menu)
+            let identifiedOption=app.descendants(matching:.any).matching(identifier:"home-filter-option-land").firstMatch
+            // Native menu actions can expose only their visible title.
+            tap(identifiedOption.exists ? identifiedOption:app.buttons["Участок"])
+            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@","Участок"),object:menu)],timeout:5),.completed)
+        }else{
+            let filter=app.buttons["home-filter-land"];revealProject(filter);tap(filter)
+            XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@","Выбран"),object:filter)],timeout:5),.completed)
+        }
         let land=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'home-project-' AND label CONTAINS %@","Дачный участок")).firstMatch
-        revealProject(land);XCTAssertTrue(land.exists);XCTAssertFalse(found.exists);capture("home-project-filter")
+        revealProject(land);XCTAssertTrue(land.exists)
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:found)],timeout:5),.completed)
+        capture("home-project-filter")
     }
     func testDetailedLocalMapImportsAndKeepsWorkVisibleWithoutServer(){
         app.terminate();app.launchEnvironment["FIELD_ATLAS_TEST_MAP"]="petrozavodsk"
@@ -177,10 +189,20 @@ final class FieldAtlasUITests: XCTestCase {
     }
     func testMapScaleControlsAndFit(){
         create("land","Масштаб участка")
-        let scale=app.staticTexts["map-scale"];XCTAssertTrue(scale.waitForExistence(timeout:5))
-        let original=scale.label;tap(app.buttons["map-zoom-in"]);XCTAssertNotEqual(scale.label,original)
-        tap(app.buttons["map-fit"]);XCTAssertEqual(scale.label,original)
-        tap(app.buttons["map-zoom-out"]);XCTAssertNotEqual(scale.label,original);capture("map-scale")
+        let scale=app.descendants(matching:.any).matching(identifier:"map-scale").firstMatch
+        XCTAssertTrue(scale.waitForExistence(timeout:5))
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(scale.frame))
+        XCTAssertGreaterThan(scale.frame.width,100)
+        XCTAssertTrue(scale.label.hasPrefix("Масштаб карты: ≈"))
+        let original=scale.label
+        let changed=NSPredicate(format:"label != %@",original),restored=NSPredicate(format:"label == %@",original)
+        tap(app.buttons["map-zoom-in"])
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:changed,object:scale)],timeout:6),.completed)
+        tap(app.buttons["map-fit"])
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:restored,object:scale)],timeout:6),.completed)
+        tap(app.buttons["map-zoom-out"])
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:changed,object:scale)],timeout:6),.completed)
+        capture("map-scale")
     }
     func testSimulatorDoesNotPretendToHaveLiDAR(){
         create("interior","Проверка оборудования");tap(app.buttons["workspace-scan"]);XCTAssertTrue(app.staticTexts["capture-unavailable"].waitForExistence(timeout:10));XCTAssertFalse(app.buttons["capture-start"].exists);capture("unsupported-lidar");tap(app.buttons["capture-close"]);XCTAssertTrue(app.buttons["workspace-add"].waitForExistence(timeout:5))
