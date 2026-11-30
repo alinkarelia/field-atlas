@@ -19,11 +19,13 @@ struct MapLibrePlan:UIViewRepresentable {
     var onPick:(([Double])->Void)?=nil;var onVertex:((Int)->Void)?=nil;var onSite:((TerritoryPlace)->Void)?=nil
     var onRecord:((String)->Void)?=nil
     var onScale:((String)->Void)?=nil
-    var onMapError:(()->Void)?=nil
+    var onMapError:((URL?)->Void)?=nil
     var onMapCenter:((GeoOrigin)->Void)?=nil
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->MLNMapView {
+        MapNetworking.configure()
         let map=SurveyMapView(frame:.zero,styleURL:basemapStyleURL ?? Bundle.main.url(forResource:"map-style",withExtension:"json"))
+        map.prefetchesTiles=false
         map.delegate=context.coordinator;map.accessibilityIdentifier=accessibilityID
         map.onLayout={ [weak coordinator=context.coordinator] map in coordinator?.fitInitial(map) }
         map.logoView.isHidden=true;map.attributionButton.isHidden=true
@@ -116,7 +118,7 @@ struct MapLibrePlan:UIViewRepresentable {
             return true
         }
         func mapView(_ mapView:MLNMapView,didFinishLoading style:MLNStyle){renderedGeometry=[:];installBase(mapView);fitInitial(mapView);refresh(mapView)}
-        func mapViewDidFailLoadingMap(_ mapView:MLNMapView,withError error:Error){DispatchQueue.main.async{[weak self] in self?.parent.onMapError?()}}
+        func mapViewDidFailLoadingMap(_ mapView:MLNMapView,withError error:Error){let failedStyle=mapView.styleURL;DispatchQueue.main.async{[weak self] in self?.parent.onMapError?(failedStyle)}}
         func installBase(_ map:MLNMapView){
             if parent.basemapStyleURL != nil{towns=[];return}
             guard let style=map.style,let url=parent.mapURL,let background=style.layer(withIdentifier:"background") else{return}

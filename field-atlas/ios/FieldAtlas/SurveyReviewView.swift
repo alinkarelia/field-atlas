@@ -48,7 +48,7 @@ struct SurveyReviewView:View {
                         MapLibrePlan(records:[preview],origin:draft.origin,accessibilityID:"survey-editor-map",basemapStyleURL:maps.styleURL,
                             focus:focus,focusZoom:19,track:source?.segments ?? [],zoomRequest:zoom,fitRequest:fit,
                             reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,
-                            placing:true,onPick:pickGeographic,onVertex:{index in if mode=="select"{selectVertex(index)}else{pick(draft.points[index])}},onMapError:{maps.mapFailed()})
+                            placing:true,onPick:pickGeographic,onVertex:{index in if mode=="select"{selectVertex(index)}else{pick(draft.points[index])}},onMapError:{maps.mapFailed(style:$0)})
                     }else{
                         LocalPlan(records:[preview],accessibilityID:"survey-editor-map",track:source?.segments ?? [],centerRequest:fit,reviewPoints:draft.points,selectedVertex:selected,problemSegments:analysis.highlightedSegments,controlsTopInset:12,onPick:pick)
                     }
@@ -58,6 +58,7 @@ struct SurveyReviewView:View {
                         mapButton("arrow.up.left.and.arrow.down.right","Показать весь обход"){focus=nil;fit=UUID()}
                     }.padding(12)}
                 }
+                .overlay(alignment:.bottomLeading){if draft.origin != nil{MapAttribution().padding(6)}}
                 .safeAreaInset(edge:.bottom,spacing:0){panel.frame(maxHeight:verticalSizeClass == .compact ? proxy.size.height*0.5:proxy.size.height*0.48).background(.regularMaterial)}
             }
             .navigationTitle(draft.title.isEmpty ? "Редактор обхода":draft.title)
@@ -157,7 +158,7 @@ struct SurveyReviewView:View {
         NavigationStack{VStack(spacing:12){
             let proposed=SurveyGeometry.analyze(proposal,closed:closed)
             var record:Observation{var r=preview;r.points=proposal;r.segments=closed ? reviewParts(proposal):proposalParts;return r}
-            if let origin=draft.origin{MapLibrePlan(records:[record],origin:origin,accessibilityID:"survey-proposal-map",basemapStyleURL:maps.styleURL,track:[draft.points],problemSegments:proposed.highlightedSegments)}
+            if let origin=draft.origin{MapLibrePlan(records:[record],origin:origin,accessibilityID:"survey-proposal-map",basemapStyleURL:maps.styleURL,track:[draft.points],problemSegments:proposed.highlightedSegments,onMapError:{maps.mapFailed(style:$0)}).overlay(alignment:.bottomLeading){MapAttribution().padding(6)}}
             else{LocalPlan(records:[record],track:[draft.points],controlsTopInset:12,onPick:{_ in})}
             VStack(alignment:.leading,spacing:10){Text("\(draft.points.count) → \(proposal.count) точек · допуск 2 м").font(.headline);Text("Это предложение для мелкого дрожания. Большие петли и пропуски не исправляются автоматически. Сравните оранжевую линию с исходной зелёной.").font(.subheadline)
                 if !proposed.canConfirm{Text("После упрощения ещё нужны правки: \(proposed.problems.first?.title ?? "")").foregroundStyle(.orange).font(.caption)}

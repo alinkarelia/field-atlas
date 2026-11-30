@@ -12,18 +12,26 @@ final class MapLocationTests:XCTestCase {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}
         let maps=MapPackageStore(session:session,monitorNetwork:false,online:true);maps.load(root:root)
-        for _ in 0..<100{if maps.offlineReady{break};try await Task.sleep(for:.milliseconds(20))}
-        XCTAssertTrue(maps.networkAvailable);XCTAssertTrue(maps.offlineReady);XCTAssertEqual(maps.activeMapName,"Мир · обзор")
-        XCTAssertTrue(maps.message.contains("недоступна"));XCTAssertNotNil(maps.styleURL)
+        let primaryStyle=maps.styleURL
+        for _ in 0..<100{if maps.mode == .communityOnline{break};try await Task.sleep(for:.milliseconds(20))}
+        XCTAssertTrue(maps.networkAvailable);XCTAssertFalse(maps.offlineReady);XCTAssertEqual(maps.mode,.communityOnline)
+        XCTAssertTrue(maps.message.contains("недоступен"));XCTAssertNotNil(maps.styleURL)
         let style=try XCTUnwrap(try JSONSerialization.jsonObject(with:Data(contentsOf:XCTUnwrap(maps.styleURL))) as? [String:Any])
         let sources=try XCTUnwrap(style["sources"] as? [String:[String:Any]])
-        XCTAssertTrue((sources["protomaps"]?["url"] as? String)?.hasPrefix("pmtiles://file:")==true)
+        XCTAssertEqual(sources["osm"]?["type"] as? String,"raster")
+        XCTAssertEqual(sources["osm"]?["tiles"] as? [String],["https://tile.openstreetmap.org/{z}/{x}/{y}.png"])
+        maps.mapFailed(style:primaryStyle)
+        XCTAssertEqual(maps.mode,.communityOnline,"A late primary error must not disable the replacement source")
+        maps.mapFailed(style:maps.styleURL)
+        XCTAssertEqual(maps.mode,.overview);XCTAssertTrue(maps.mode.caption.contains("Только обзор"))
+        maps.updateContext(.init(lat:61.79,lon:34.35))
+        XCTAssertEqual(maps.mode,.overview,"Panning must not start a retry loop")
         UnavailableMapProtocol.recover()
         maps.retryOnline()
         for _ in 0..<100{if UnavailableMapProtocol.requestCount>=2{break};try await Task.sleep(for:.milliseconds(20))}
         XCTAssertGreaterThanOrEqual(UnavailableMapProtocol.requestCount,2)
-        XCTAssertFalse(maps.offlineReady);XCTAssertEqual(maps.activeMapName,"Наша карта · онлайн")
-        XCTAssertFalse(maps.message.contains("недоступна"),"An old outage must not remain the current status after retry")
+        XCTAssertFalse(maps.offlineReady);XCTAssertEqual(maps.mode,.archiveOnline)
+        XCTAssertTrue(maps.message.isEmpty,"An old outage must not remain the current status after retry")
     }
     @MainActor func testOfflineStyleRefreshesBundleURLsAfterAppUpdate()throws{
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

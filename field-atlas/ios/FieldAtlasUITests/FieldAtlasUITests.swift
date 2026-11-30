@@ -7,6 +7,8 @@ final class FieldAtlasUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app=XCUIApplication()
         app.launchEnvironment["FIELD_ATLAS_TEST_SESSION"]=UUID().uuidString
+        // Automated map panning never consumes the public interactive OSM service.
+        app.launchEnvironment["FIELD_ATLAS_TEST_OFFLINE"]="1"
         app.launchArguments=["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
         app.launch()
     }
@@ -74,6 +76,7 @@ final class FieldAtlasUITests: XCTestCase {
         tap(app.buttons["workspace-gps-status"]);XCTAssertTrue(app.staticTexts["gps-status"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["gps-status"].label.contains("80"));capture("approximate-gps-petrozavodsk");tap(app.buttons["Готово"])
     }
     func testRealCityDownloadSurvivesRelaunchAndOpensOffline(){
+        app.terminate();app.launchEnvironment["FIELD_ATLAS_TEST_OFFLINE"]="0";app.launch()
         tap(app.buttons["home-maps"]);let search=app.searchFields.firstMatch;tap(search);search.typeText("Петрозаводск");tap(app.buttons["map-download-petrozavodsk"])
         let done=app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","Доступна без интернета")).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout:120));capture("city-map-downloaded")
@@ -96,6 +99,36 @@ final class FieldAtlasUITests: XCTestCase {
         for kind in ["interior","exterior","land","cemetery"]{
             create(kind,"Проверка "+kind);capture("workspace-"+kind);tap(app.buttons["workspace-add"]);XCTAssertTrue(app.textFields["observation-title"].waitForExistence(timeout:10));capture("card-"+kind);tap(app.buttons["Свернуть"]);tap(app.buttons["К проектам"])
         }
+    }
+    func testProjectSearchAndTypeFilterKeepProjectsSeparate(){
+        capture("home-workflows")
+        create("cemetery","Учёт захоронений");tap(app.buttons["К проектам"])
+        create("land","Дачный участок");tap(app.buttons["К проектам"])
+        let search=app.textFields["home-project-search"];revealProject(search);tap(search);search.typeText("Учёт")
+        let found=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'home-project-' AND label CONTAINS %@","Учёт захоронений")).firstMatch
+        revealProject(found);tap(found);XCTAssertTrue(app.buttons["workspace-boundary"].exists)
+        tap(app.buttons["К проектам"]);revealProject(search)
+        tap(app.buttons["Очистить поиск"])
+        let filter=app.buttons["home-filter-land"];if !filter.isHittable{app.scrollViews["home-project-filters"].swipeLeft()};tap(filter)
+        let land=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'home-project-' AND label CONTAINS %@","Дачный участок")).firstMatch
+        revealProject(land);XCTAssertTrue(land.exists);XCTAssertFalse(found.exists);capture("home-project-filter")
+    }
+    func testDetailedLocalMapImportsAndKeepsWorkVisibleWithoutServer(){
+        app.terminate();app.launchEnvironment["FIELD_ATLAS_TEST_MAP"]="petrozavodsk"
+        app.launchEnvironment["FIELD_ATLAS_TEST_LOCATION"]="61.78,34.365,4";app.launch()
+        create("cemetery","Кладбище · работа без сайта")
+        let package=app.buttons["workspace-map-downloads"]
+        let ready=NSPredicate(format:"label CONTAINS %@","контрольный фрагмент")
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:package)],timeout:15),.completed)
+        XCTAssertTrue(app.buttons["workspace-add"].isHittable);XCTAssertTrue(app.links["map-attribution"].exists)
+        capture("detailed-offline-map-workspace")
+        tap(app.buttons["workspace-boundary"]);tap(app.buttons["track-start-manual"])
+        let map=app.otherElements["survey-map"]
+        for point in [CGVector(dx:0.35,dy:0.38),CGVector(dx:0.57,dy:0.4),CGVector(dx:0.5,dy:0.57)]{map.coordinate(withNormalizedOffset:point).tap()}
+        tap(app.buttons["track-save"]);capture("detailed-offline-map-boundary")
+        XCTAssertTrue(app.buttons["survey-close"].exists)
+        tap(app.buttons["survey-close"]);tap(app.buttons["workspace-add"])
+        XCTAssertTrue(app.textFields["observation-title"].exists);capture("detailed-map-grave-card")
     }
     func testCardSurvivesAllStepsAndRelaunch(){
         create("cemetery","Сохранность карточки");tap(app.buttons["workspace-add"]);let title=app.textFields["observation-title"];tap(title);title.typeText("Плита 18?4")

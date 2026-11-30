@@ -42,12 +42,13 @@ public struct MapPackageCatalog:Codable {
     }
 }
 public enum MapPackageError:LocalizedError {
-    case invalidCatalog,invalidRange,damagedFile,noSpace
+    case invalidCatalog,invalidRange,damagedFile,noSpace,unknownFile
     public var errorDescription:String?{switch self{
     case .invalidCatalog:return "Не удалось проверить каталог карт. Сохранённые карты доступны."
     case .invalidRange:return "Сервер не подтвердил часть файла. Загрузка приостановлена."
     case .damagedFile:return "Файл карты не прошёл проверку. Предыдущая версия сохранена."
     case .noSpace:return "Недостаточно места. Освободите память или выберите меньшую территорию."
+    case .unknownFile:return "Этот файл не совпадает с картами каталога. Выберите оригинальный файл региона с расширением .pmtiles из папки «Полевой атлас» на Google Диске."
     }}
 }
 public enum MapDownloadPolicy {

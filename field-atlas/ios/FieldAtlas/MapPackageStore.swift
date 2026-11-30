@@ -15,6 +15,8 @@ import FieldCore
     @Published private(set) var styleURL:URL?
     @Published private(set) var activeMapName="Карта мира"
     @Published private(set) var offlineReady=false
+    @Published private(set) var mode:BasemapMode = .overview
+    @Published private(set) var importing=false
     @Published private(set) var networkAvailable=true
     @Published private(set) var checking=Set<String>()
     @Published var selectedID:String?
@@ -24,7 +26,9 @@ import FieldCore
     private var context:GeoOrigin?
     private var sourceKey=""
     private var onlineFailed=false
+    private var communityFailed=false
     private var onlineProbe:Task<Void,Never>?
+    private var probeGeneration=UUID()
     private var lastProbe:Date?
     private let session:URLSession
     private let monitorNetwork:Bool
@@ -34,12 +38,18 @@ import FieldCore
         let current=catalog?.packages ?? [],ids=Set(current.map(\.id))
         return current+installed.values.filter{!ids.contains($0.id)}.sorted{$0.title<$1.title}
     }
-    var busy:Bool{activeID != nil}
+    var busy:Bool{activeID != nil || importing}
     init(session:URLSession = .shared,monitorNetwork:Bool=true,online:Bool=true){self.session=session;self.monitorNetwork=monitorNetwork;self.networkAvailable=online}
     func load(root:URL){
         guard self.root==nil else{return};let directory=root.appendingPathComponent("map-library",isDirectory:true);self.root=directory
+        #if DEBUG
+        var testMap:URL?
+        #endif
         do{
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            #if DEBUG
+            testMap=try MapDebugFixture.prepare(in:directory)
+            #endif
             var values=URLResourceValues();values.isExcludedFromBackup=true;var excluded=directory;try excluded.setResourceValues(values)
             if let url=Bundle.main.url(forResource:"map-packages",withExtension:"json"){catalog=try JSONDecoder().decode(MapPackageCatalog.self,from:Data(contentsOf:url)).validated();bundled=Dictionary(uniqueKeysWithValues:(catalog?.packages ?? []).filter{$0.bundledResource != nil}.map{($0.id,$0)})}
             if let cache=cachedCatalog,let bytes=try? Data(contentsOf:cache),let saved=try? JSONDecoder().decode(MapPackageCatalog.self,from:bytes).validated(){catalog=saved}
@@ -56,8 +66,11 @@ import FieldCore
         #if DEBUG
         if ProcessInfo.processInfo.environment["FIELD_ATLAS_TEST_SESSION"] != nil,ProcessInfo.processInfo.environment["FIELD_ATLAS_TEST_OFFLINE"]=="1"{networkAvailable=false;observeNetwork=false}
         #endif
-        if observeNetwork{let monitor=NWPathMonitor();self.monitor=monitor;monitor.pathUpdateHandler={[weak self] path in let online=path.status == .satisfied;Task{@MainActor in guard let self else{return};let changed=self.networkAvailable != online;self.networkAvailable=online;if changed{self.onlineFailed=false;self.updateContext(self.context)}}};monitor.start(queue:DispatchQueue(label:"atlas.map-connectivity"))}
+        if observeNetwork{let monitor=NWPathMonitor();self.monitor=monitor;monitor.pathUpdateHandler={[weak self] path in let online=path.status == .satisfied;Task{@MainActor in guard let self else{return};let changed=self.networkAvailable != online;self.networkAvailable=online;if changed{self.resetOnline();self.updateContext(self.context)}}};monitor.start(queue:DispatchQueue(label:"atlas.map-connectivity"))}
         updateContext(nil)
+        #if DEBUG
+        if let testMap{importFile(testMap)}
+        #endif
     }
     func localURL(_ package:MapPackage)->URL?{
         if let saved=installed[package.id],let root{let url=root.appendingPathComponent(saved.sha256+".pmtiles");if FileManager.default.fileExists(atPath:url.path){return url}}
@@ -69,7 +82,8 @@ import FieldCore
     func select(_ package:MapPackage){selectedID=package.id;if let root{try? Data(package.id.utf8).write(to:root.appendingPathComponent("selection.txt"),options:.atomic)};updateContext(package.center)}
     func updateContext(_ point:GeoOrigin?){
         context=point
-        if networkAvailable,onlineFailed,lastProbe.map({Date().timeIntervalSince($0)>60}) ?? false{onlineFailed=false}
+        // Do not interrupt a working fallback every minute while a person pans.
+        // Retry the primary source explicitly or after a connectivity change.
         // Use the bounds/revision of the bytes actually installed. A refreshed
         // catalog may change coverage while an older download is still valid.
         let available=Array(installed.values)+bundled.values.filter{installed[$0.id]==nil}
@@ -79,13 +93,14 @@ import FieldCore
         // but the tile server is unavailable. Connectivity alone is not proof.
         if let package=local,let url=localURL(package){configure(package:package,url:url,offline:true);return}
         if networkAvailable && !onlineFailed{configureOnline();probeOnline();return}
+        if networkAvailable && !communityFailed{configureCommunity();return}
         if let url=Bundle.main.url(forResource:"world-overview",withExtension:"pmtiles"){configure(package:nil,url:url,offline:true)}
     }
     private func probeOnline(){
         guard onlineProbe==nil,lastProbe.map({Date().timeIntervalSince($0)>60}) ?? true,
               let revision=catalog?.revision,let url=URL(string:"https://archiverf.ru/api/maps/tiles/"+revision+"/0/0/0.mvt") else{return}
-        lastProbe=Date();let key=sourceKey
-        onlineProbe=Task{defer{onlineProbe=nil}
+        lastProbe=Date();let key=sourceKey,generation=probeGeneration
+        onlineProbe=Task{defer{if probeGeneration==generation{onlineProbe=nil}}
             do{
                 var request=URLRequest(url:url);request.timeoutInterval=6;request.cachePolicy = .reloadIgnoringLocalCacheData
                 let (data,response)=try await session.data(for:request)
@@ -93,13 +108,13 @@ import FieldCore
                       (http.statusCode==200 || http.statusCode==204),data.count<=4*1024*1024,
                       http.statusCode==204 || http.mimeType=="application/vnd.mapbox-vector-tile" else{throw MapPackageError.invalidCatalog}
             }catch{
-                guard !Task.isCancelled,sourceKey==key else{return};mapFailed()
+                guard !Task.isCancelled,probeGeneration==generation,sourceKey==key else{return};mapFailed(style:styleURL)
             }
         }
     }
     private func configureOnline(){
         guard let revision=catalog?.revision,let root else{return}
-        activeMapName="Наша карта · онлайн";offlineReady=false
+        activeMapName="Карта атласа";offlineReady=false;mode = .archiveOnline
         let key="online-"+revision;guard sourceKey != key else{return}
         do{
             guard let template=Bundle.main.url(forResource:"field-basemap",withExtension:"json")else{throw MapPackageError.invalidCatalog}
@@ -110,10 +125,34 @@ import FieldCore
             let target=root.appendingPathComponent("style-"+key+".json");try JSONSerialization.data(withJSONObject:style).write(to:target,options:.atomic);sourceKey=key;styleURL=target
         }catch{message=error.localizedDescription}
     }
-    func mapFailed(){guard !onlineFailed else{return};onlineFailed=true;message="Онлайн-карта недоступна. Открыта сохранённая подложка.";updateContext(context)}
-    func retryOnline(){onlineFailed=false;lastProbe=nil;if !busy{message=""};updateContext(context)}
+    private func configureCommunity(){
+        guard let root else{return}
+        let key="community-osm-v1"
+        activeMapName="OpenStreetMap";offlineReady=false;mode = .communityOnline
+        guard sourceKey != key else{return}
+        do{
+            let style:[String:Any]=["version":8,"name":"Field Atlas interactive fallback",
+                "sources":["osm":["type":"raster","tiles":["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],"tileSize":256,"maxzoom":19,"attribution":"© OpenStreetMap contributors"]],
+                "layers":[["id":"background","type":"background","paint":["background-color":"#f4f1e8"]],
+                          ["id":"osm","type":"raster","source":"osm","paint":["raster-fade-duration":0]]]]
+            let target=root.appendingPathComponent("style-"+key+".json")
+            try JSONSerialization.data(withJSONObject:style).write(to:target,options:.atomic)
+            sourceKey=key;styleURL=target
+        }catch{message=error.localizedDescription}
+    }
+    func mapFailed(style failedStyle:URL?=nil){
+        if let failedStyle,failedStyle != styleURL{return}
+        switch mode {
+        case .archiveOnline:onlineFailed=true;message="Сервер карты недоступен. Подключаем OpenStreetMap."
+        case .communityOnline:communityFailed=true;message="Подробная онлайн-карта недоступна. Скачайте или откройте файл региона."
+        case .downloaded,.overview:return
+        }
+        updateContext(context)
+    }
+    private func resetOnline(){probeGeneration=UUID();onlineProbe?.cancel();onlineProbe=nil;onlineFailed=false;communityFailed=false;lastProbe=nil}
+    func retryOnline(){resetOnline();if !busy{message=""};updateContext(context)}
     private func configure(package:MapPackage?,url:URL,offline:Bool){
-        activeMapName=package?.title ?? "Мир · обзор";offlineReady=offline
+        activeMapName=package?.title ?? "Мир · обзор";offlineReady=offline;mode = package == nil ? .overview:.downloaded
         let key=url.absoluteString;guard sourceKey != key,let root else{return}
         do{
             guard let template=Bundle.main.url(forResource:"field-basemap",withExtension:"json") else{throw MapPackageError.invalidCatalog}
@@ -137,6 +176,49 @@ import FieldCore
         }catch{message="Каталог не обновлён. Сохранённые карты и загрузки доступны."}
     }
     func pause(){operation?.cancel()}
+    /// Import only a catalogued, hash-verified package. File names are not trusted.
+    /// A Drive file provider can supply the original even if our server is down.
+    func importFile(_ url:URL){
+        guard !busy,let root else{return};importing=true;downloadStatus("Проверяем файл карты…")
+        let candidates=packages
+        operation=Task{defer{importing=false;operation=nil}
+            let scoped=url.startAccessingSecurityScopedResource();defer{if scoped{url.stopAccessingSecurityScopedResource()}}
+            let staged=root.appendingPathComponent("import-"+UUID().uuidString+".part")
+            defer{try? FileManager.default.removeItem(at:staged)}
+            do{
+                // Stream a private copy: changing provider files cannot race verification.
+                let worker=Task.detached(priority:.utility){()throws->MapPackage in
+                    let size=(try url.resourceValues(forKeys:[.fileSizeKey])).fileSize ?? 0
+                    guard let _=candidates.first(where:{$0.bytes==Int64(size)})else{throw MapPackageError.unknownFile}
+                    let space=try root.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey,.volumeAvailableCapacityKey])
+                    guard (space.volumeAvailableCapacityForImportantUsage ?? Int64(space.volumeAvailableCapacity ?? 0))>=Int64(size)+32*1024*1024 else{throw MapPackageError.noSpace}
+                    FileManager.default.createFile(atPath:staged.path,contents:nil)
+                    let input=try FileHandle(forReadingFrom:url);defer{try? input.close()}
+                    let output=try FileHandle(forWritingTo:staged);defer{try? output.close()}
+                    var hash=SHA256();var copied:Int64=0
+                    while let data=try input.read(upToCount:4*1024*1024),!data.isEmpty{
+                        try Task.checkCancellation();copied+=Int64(data.count)
+                        guard copied<=Int64(size)else{throw MapPackageError.damagedFile}
+                        hash.update(data:data);try output.write(contentsOf:data)
+                    }
+                    try output.synchronize()
+                    let digest=hash.finalize().map{String(format:"%02x",$0)}.joined()
+                    guard copied==Int64(size),let package=candidates.first(where:{$0.bytes==copied && $0.sha256==digest})else{throw MapPackageError.damagedFile}
+                    return package
+                }
+                let package=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                try Task.checkCancellation();try install(package,from:staged)
+                lastDownloadID=package.id;downloadStatus("«\(package.title)» открыта из файла и доступна без интернета");updateContext(context)
+            }catch{downloadStatus(Task.isCancelled ? "Импорт отменён. Сохранённые карты остались на месте.":error.localizedDescription)}
+        }
+    }
+    private func install(_ package:MapPackage,from staged:URL)throws{
+        guard let root else{throw MapPackageError.invalidCatalog}
+        let target=root.appendingPathComponent(package.sha256+".pmtiles")
+        if FileManager.default.fileExists(atPath:target.path){_ = try FileManager.default.replaceItemAt(target,withItemAt:staged)}else{try FileManager.default.moveItem(at:staged,to:target)}
+        var next=installed;next[package.id]=package
+        try JSONEncoder().encode(next).write(to:root.appendingPathComponent("installed.json"),options:.atomic);installed=next
+    }
     private func downloadStatus(_ text:String){downloadMessage=text;message=text}
     func start(_ package:MapPackage){
         guard !busy,let root else{return};activeID=package.id;lastDownloadID=package.id;downloadedBytes=partialBytes(package);progress=package.bytes>0 ? Double(downloadedBytes)/Double(package.bytes):0
@@ -159,9 +241,8 @@ import FieldCore
             }
             try file.close();try Task.checkCancellation();downloadStatus("Проверяем карту…");checking.insert(package.id);defer{checking.remove(package.id)}
             do{try await Task.detached(priority:.utility){try Self.verify(part,package)}.value}catch{try? Data().write(to:part,options:.atomic);throw error}
-            try Task.checkCancellation();let target=root.appendingPathComponent(package.sha256+".pmtiles")
-            if FileManager.default.fileExists(atPath:target.path){_ = try FileManager.default.replaceItemAt(target,withItemAt:part)}else{try FileManager.default.moveItem(at:part,to:target)}
-            var next=installed;next[package.id]=package;try JSONEncoder().encode(next).write(to:root.appendingPathComponent("installed.json"),options:.atomic);installed=next;downloadStatus("«\(package.title)» готова без интернета");updateContext(context)
+            try Task.checkCancellation();try install(package,from:part)
+            downloadStatus("«\(package.title)» готова без интернета");updateContext(context)
         }catch{downloadStatus(Task.isCancelled ? "Загрузка приостановлена. Уже принятая часть сохранена.":error.localizedDescription)}}
     }
     func remove(_ package:MapPackage){

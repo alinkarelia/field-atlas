@@ -2,9 +2,12 @@ import SwiftUI
 import FieldCore
 
 enum Palette {
-    static let green=Color(red:0.13,green:0.31,blue:0.24)
-    static let paper=Color(red:0.96,green:0.97,blue:0.95)
-    static let ink=Color(red:0.09,green:0.18,blue:0.15)
+    static let green=Color(red:0.04,green:0.36,blue:0.29)
+    static let paper=Color(red:0.97,green:0.97,blue:0.94)
+    static let ink=Color(red:0.08,green:0.17,blue:0.18)
+    static let blue=Color(red:0.08,green:0.35,blue:0.62)
+    static let warning=Color(red:0.58,green:0.29,blue:0.03)
+    static let line=Color(red:0.84,green:0.88,blue:0.86)
 }
 @main struct FieldAtlasApp:App {
     @StateObject private var store=AppStore()
@@ -31,27 +34,52 @@ enum Palette {
 }
 struct ProjectHome:View {
     @EnvironmentObject var store:AppStore
+    @EnvironmentObject var maps:MapPackageStore
     @State private var selected:FieldProject?
     @State private var creating:ProjectKind?
     @State private var title=""
     @State private var showTransfer=false
     @State private var showAccount=false
     @State private var showMaps=false
+    @State private var query=""
+    @State private var filter:ProjectKind?
+    private var projects:[FieldProject]{store.state.projects.filter{(filter==nil || $0.type==filter) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query))}.sorted{$0.createdAt>$1.createdAt}}
     var body:some View {
         Group{
             if let selected{WorkspaceView(project:selected,onBack:{self.selected=nil})}
             else{
                 NavigationStack{
                     ScrollView{
-                        VStack(alignment:.leading,spacing:24){
-                            Button{showMaps=true}label:{HStack(spacing:16){Image(systemName:"map.fill").font(.largeTitle);VStack(alignment:.leading,spacing:6){Text("Карты и территории").font(.title2.weight(.semibold));Text("Найти место · скачать город или область").font(.subheadline)};Spacer();Image(systemName:"chevron.right")}.foregroundStyle(.white).padding(22).frame(maxWidth:.infinity,alignment:.leading).background(Palette.green,in:RoundedRectangle(cornerRadius:22))}.buttonStyle(.plain).accessibilityIdentifier("home-maps")
-                            Text("Новый проект").font(.title2.weight(.semibold))
-                            LazyVGrid(columns:[GridItem(.adaptive(minimum:155),spacing:12)],spacing:12){ForEach(ProjectKind.allCases){kind in
-                                Button{title="";creating=kind}label:{VStack(alignment:.leading,spacing:20){Image(systemName:kind.symbol).font(.title2);VStack(alignment:.leading,spacing:6){Text(kind.title).font(.headline);Text(kind.subtitle).font(.caption).foregroundStyle(.secondary)}}.frame(maxWidth:.infinity,minHeight:150,alignment:.leading).padding(18).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(.gray.opacity(0.18)))}.buttonStyle(.plain).accessibilityIdentifier("project-kind-"+kind.rawValue)
-                            }}
-                            Text("Мои проекты").font(.title2.weight(.semibold))
-                            if store.state.projects.isEmpty{ContentUnavailableView("Первый проект",systemImage:"map",description:Text("Создайте его выше. Работа сохраняется на устройстве."))}
-                            ForEach(store.state.projects){project in Button{selected=project}label:{HStack(spacing:16){Image(systemName:project.type.symbol).font(.title3);VStack(alignment:.leading,spacing:4){Text(project.title).font(.headline);Text(project.type.title).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right")}.padding(.vertical,14).contentShape(Rectangle())}.buttonStyle(.plain);Divider()}
+                        VStack(alignment:.leading,spacing:22){
+                            Button{showMaps=true}label:{
+                                HStack(spacing:14){Image(systemName:"map.fill").font(.system(size:26)).frame(width:52,height:52).background(.white.opacity(0.15),in:RoundedRectangle(cornerRadius:15))
+                                    VStack(alignment:.leading,spacing:5){Text("Карта для работы").font(.title3.weight(.semibold));Text("Онлайн · регионы без сети · открыть файл").font(.caption)};Spacer(minLength:0);Image(systemName:"chevron.right")
+                                }.foregroundStyle(.white).padding(18).frame(maxWidth:.infinity,alignment:.leading).background(Palette.green,in:RoundedRectangle(cornerRadius:20))
+                            }.buttonStyle(.plain).accessibilityIdentifier("home-maps")
+                            VStack(alignment:.leading,spacing:12){
+                                Text("Что будем исследовать?").font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
+                                LazyVGrid(columns:[GridItem(.adaptive(minimum:148),spacing:12)],spacing:12){ForEach(ProjectKind.allCases){kind in
+                                    Button{title="";creating=kind}label:{
+                                        VStack(alignment:.leading,spacing:12){
+                                            HStack{Image(systemName:kind.symbol).font(.title3).foregroundStyle(kind.fieldColor).frame(width:40,height:40).background(kind.fieldColor.opacity(0.10),in:Circle());Spacer();Image(systemName:"plus").font(.caption.weight(.bold)).foregroundStyle(kind.fieldColor)}
+                                            Text(kind.title).font(.headline).foregroundStyle(Palette.ink).fixedSize(horizontal:false,vertical:true)
+                                            Text(kind.subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                                        }.frame(maxWidth:.infinity,minHeight:120,alignment:.topLeading).padding(16).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(alignment:.bottom){kind.fieldColor.frame(height:3).padding(.horizontal,18)}.clipShape(RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.line,lineWidth:0.7))
+                                    }.buttonStyle(.plain).accessibilityIdentifier("project-kind-"+kind.rawValue)
+                                }}
+                                Label("Можно работать самостоятельно, без задания и входа",systemImage:"externaldrive.badge.checkmark").font(.caption).foregroundStyle(.secondary)
+                            }
+                            VStack(alignment:.leading,spacing:12){
+                                HStack{Text("Мои проекты").font(.title2.weight(.bold));Spacer();Text("\(store.state.projects.count)").font(.headline.monospacedDigit()).foregroundStyle(Palette.green)}
+                                if !store.state.projects.isEmpty{
+                                    HStack{Image(systemName:"magnifyingglass").foregroundStyle(.secondary);TextField("Найти проект",text:$query).accessibilityIdentifier("home-project-search");if !query.isEmpty{Button{query=""}label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel("Очистить поиск")}}
+                                        .padding(12).background(.white,in:RoundedRectangle(cornerRadius:12))
+                                    ScrollView(.horizontal,showsIndicators:false){HStack(spacing:8){projectFilter(nil);ForEach(ProjectKind.allCases){projectFilter($0)}}}.accessibilityIdentifier("home-project-filters")
+                                }
+                                if store.state.projects.isEmpty{Text("Выберите вид работы выше. Сначала создаётся проект, затем в него добавляются обходы, карточки и съёмки.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical,8)}
+                                else if projects.isEmpty{ContentUnavailableView.search(text:query)}
+                                ForEach(projects){project in projectRow(project)}
+                            }
                         }.padding(20).frame(maxWidth:900)
                     }.background(Palette.paper).navigationTitle("Полевой атлас").navigationBarTitleDisplayMode(.inline)
                     .toolbar{
@@ -67,6 +95,23 @@ struct ProjectHome:View {
         .fullScreenCover(isPresented:$showMaps){MapLibraryView()}
         .alert("Не удалось выполнить операцию",isPresented:Binding(get:{store.error != nil},set:{if !$0{store.error=nil}})){Button("Понятно"){store.error=nil}}message:{Text(store.error ?? "")}
     }
+    private func projectFilter(_ kind:ProjectKind?)->some View {
+        Button{filter=kind}label:{Text(kind?.title ?? "Все").font(.caption.weight(.semibold)).padding(.horizontal,13).frame(minHeight:44).foregroundStyle(filter==kind ? .white:Palette.ink).background(filter==kind ? Palette.green:.white,in:Capsule()).overlay(Capsule().stroke(Palette.line,lineWidth:filter==kind ? 0:1))}.buttonStyle(.plain).accessibilityIdentifier("home-filter-"+(kind?.rawValue ?? "all"))
+    }
+    private func projectRow(_ project:FieldProject)->some View {
+        let records=store.records(project.id)
+        let scans=store.state.scans.filter{$0.projectId==project.id}.count
+        return Button{selected=project}label:{
+            HStack(spacing:13){Image(systemName:project.type.symbol).font(.title3).foregroundStyle(project.type.fieldColor).frame(width:44,height:44).background(project.type.fieldColor.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+                VStack(alignment:.leading,spacing:5){Text(project.title).font(.headline).foregroundStyle(Palette.ink);Text("\(records.count) записей · \(scans) секторов").font(.caption).foregroundStyle(.secondary)}
+                Spacer(minLength:4);Image(systemName:"chevron.right").font(.caption.weight(.bold)).foregroundStyle(Palette.green)
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Palette.line,lineWidth:0.7))
+        }.buttonStyle(.plain).accessibilityIdentifier("home-project-"+project.id)
+    }
+}
+
+extension ProjectKind {
+    var fieldColor:Color{switch self{case .interior:return Palette.blue;case .exterior:return Palette.warning;case .land:return Color(red:0.3,green:0.4,blue:0.12);case .cemetery:return Palette.green}}
 }
 
 struct TransferView:View {
