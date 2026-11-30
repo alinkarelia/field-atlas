@@ -17,13 +17,14 @@ struct MapLibraryView:View {
     private var filtered:[MapPackage]{maps.packages.filter{$0.matches(query)}}
     var body:some View {
         NavigationStack{List{
-            Section{
+            if query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {Section{
                 MapAvailabilityView(maps:maps)
                 HStack{Image(systemName:maps.networkAvailable ? "wifi":"wifi.slash");Text(maps.networkAvailable ? "Сеть доступна":"Без интернета");Spacer();Button{showGPS=true}label:{Image(systemName:"location")}.accessibilityLabel("Состояние GPS")}
                 Text("«Скачать» получает пакет региона с Google Диска через сайт. Если сайт недоступен, можно открыть уже скачанный файл .pmtiles. Ваши съёмки хранятся отдельно.").font(.footnote).foregroundStyle(.secondary)
                 Button{showImport=true}label:{Label("Открыть файл карты",systemImage:"folder.badge.plus")}.disabled(maps.busy).accessibilityIdentifier("map-import")
-                if maps.importing{HStack{ProgressView();Text("Проверяем и сохраняем карту…").font(.footnote);Spacer();Button("Отмена"){maps.pause()}}}
-            }
+            }}
+            // Keep cancellation reachable even when searching during an import.
+            if maps.importing{Section{HStack{ProgressView();Text("Проверяем и сохраняем карту…").font(.footnote);Spacer();Button("Отмена"){maps.pause()}}}}
             if let point=location.visiblePosition,query.isEmpty {
                 let nearby=maps.packages.filter{$0.contains(point)}.sorted{$0.area<$1.area}
                 if !nearby.isEmpty{Section("Рядом с вами"){ForEach(nearby){package in packageRow(package)}}}
@@ -38,7 +39,7 @@ struct MapLibraryView:View {
                 Button("Повторить подключение к онлайн-карте"){maps.retryOnline()}.accessibilityIdentifier("map-retry-online")
                 Text("© OpenStreetMap, ODbL · Protomaps. Пакеты содержат область покрытия с соседними участками; это не административные или кадастровые границы. Карта не включает расчёт автомобильных маршрутов.").font(.caption).foregroundStyle(.secondary)
             }
-        }.searchable(text:$query,prompt:"Город или область").navigationTitle("Карты и загрузки").navigationBarTitleDisplayMode(.inline)
+        }.searchable(text:$query,prompt:"Город или область").scrollDismissesKeyboard(.interactively).navigationTitle("Карты и загрузки").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("Готово"){dismiss()}}}
             .onAppear{maps.load(root:store.root);location.locate()}.onDisappear{location.stopLocation()}
             .sheet(item:$preview){package in MapPreviewView(package:package){maps.select(package);onSelect?(package);preview=nil;dismiss()}}

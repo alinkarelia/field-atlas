@@ -72,6 +72,25 @@ final class FieldAtlasUITests: XCTestCase {
         tap(app.buttons["home-maps"]);let search=app.searchFields.firstMatch;tap(search);search.typeText("Карелия")
         XCTAssertTrue(app.buttons["map-preview-karelia"].waitForExistence(timeout:10));XCTAssertTrue(app.buttons["map-download-karelia"].exists);capture("regional-map-catalog-karelia")
     }
+    func testMapSearchKeepsDownloadVisibleAboveKeyboard(){
+        tap(app.buttons["home-maps"])
+        let search=app.searchFields.firstMatch;tap(search);search.typeText("Петрозаводск")
+        let keyboard=app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout:5))
+        let download=app.buttons["map-download-petrozavodsk"],preview=app.buttons["map-preview-petrozavodsk"]
+        let reachable=NSPredicate{_,_ in
+            [download,preview].allSatisfy{button in
+                button.exists && button.isEnabled && button.isHittable && !button.frame.isEmpty &&
+                self.app.windows.firstMatch.frame.contains(button.frame) && button.frame.maxY<=keyboard.frame.minY
+            }
+        }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:reachable,object:nil)],timeout:8),.completed,
+                       "The complete map actions must be visible above the keyboard without scrolling past help text")
+        capture("map-search-keyboard-actions")
+        tap(preview)
+        XCTAssertTrue(app.buttons["Открыть эту территорию"].waitForExistence(timeout:8))
+        tap(app.buttons["Назад"])
+    }
     func testApproximateGPSInPetrozavodskIsShownWithoutSurveyOrigin(){
         app.terminate();app.launchEnvironment["FIELD_ATLAS_TEST_LOCATION"]="61.79,34.35,80";app.launch();create("cemetery","Петрозаводск GPS")
         tap(app.buttons["workspace-gps-status"]);XCTAssertTrue(app.staticTexts["gps-status"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["gps-status"].label.contains("80"));capture("approximate-gps-petrozavodsk");tap(app.buttons["Готово"])
