@@ -43,6 +43,33 @@ final class FieldAtlasUITests: XCTestCase {
         let action=app.buttons["wizard-next"]
         if action.exists{XCTAssertTrue(app.windows.firstMatch.frame.contains(action.frame),"The complete bottom action must remain inside the window")}
     }
+    private func awaitDetailedSurveyRendering(){
+        let map=app.otherElements["survey-editor-map"],confirm=app.buttons["survey-confirm"]
+        let ready=NSPredicate{_,_ in
+            guard map.exists,confirm.exists,confirm.isHittable,!confirm.frame.isEmpty,
+                  self.app.windows.firstMatch.frame.contains(confirm.frame) else{return false}
+            let frame=map.frame
+            guard frame.width>200,frame.height>180 else{return false}
+            // Inspect actual map pixels, away from the side buttons and footer.
+            // Vertex circles alone on an unloaded grey map must not pass.
+            let target=CGRect(x:frame.minX+20,y:frame.minY+20,width:frame.width-100,height:frame.height-70)
+            let image=XCUIScreen.main.screenshot().image
+            guard let cg=image.cgImage else{return false}
+            let scale=CGFloat(cg.width)/image.size.width
+            let rect=CGRect(x:target.minX*scale,y:target.minY*scale,width:target.width*scale,height:target.height*scale)
+            guard let crop=cg.cropping(to:rect),let context=CGContext(data:nil,width:crop.width,height:crop.height,bitsPerComponent:8,bytesPerRow:crop.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue),let data=context.data else{return false}
+            context.draw(crop,in:CGRect(x:0,y:0,width:CGFloat(crop.width),height:CGFloat(crop.height)))
+            let bytes=data.assumingMemoryBound(to:UInt8.self)
+            var stroke=0,water=0
+            for i in stride(from:0,to:crop.width*crop.height*4,by:4){
+                let r=Int(bytes[i]),g=Int(bytes[i+1]),b=Int(bytes[i+2])
+                if r<50 && g>70 && g<140 && b>40 && b<110{stroke+=1}
+                if b>150 && g>140 && b-r>35 && abs(b-g)<50{water+=1}
+            }
+            return stroke>=80 && water>=200
+        }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:ready,object:nil)],timeout:20),.completed,"Wait for the complete editor, the measured green line and real river tiles before accepting the screen")
+    }
     private func tap(_ element:XCUIElement,file:StaticString=#filePath,line:UInt=#line){XCTAssertTrue(element.waitForExistence(timeout:12),file:file,line:line);XCTAssertTrue(element.isHittable,file:file,line:line);element.tap()}
     private func revealProject(_ element:XCUIElement){
         let scroll=app.scrollViews["home-scroll"]
@@ -171,7 +198,7 @@ final class FieldAtlasUITests: XCTestCase {
         tap(app.buttons["workspace-boundary"]);tap(app.buttons["track-start-manual"])
         let map=app.otherElements["survey-map"]
         for point in [CGVector(dx:0.35,dy:0.38),CGVector(dx:0.57,dy:0.4),CGVector(dx:0.5,dy:0.57)]{map.coordinate(withNormalizedOffset:point).tap()}
-        tap(app.buttons["track-save"]);capture("detailed-offline-map-boundary")
+        tap(app.buttons["track-save"]);awaitDetailedSurveyRendering();capture("detailed-offline-map-boundary")
         XCTAssertTrue(app.buttons["survey-close"].exists)
         tap(app.buttons["survey-close"]);tap(app.buttons["workspace-add"])
         XCTAssertTrue(app.textFields["observation-title"].exists);capture("detailed-map-grave-card")

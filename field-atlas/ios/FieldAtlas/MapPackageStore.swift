@@ -248,7 +248,7 @@ import FieldCore
             do{try await Task.detached(priority:.utility){try Self.verify(part,package)}.value}catch{try? Data().write(to:part,options:.atomic);throw error}
             try Task.checkCancellation();try install(package,from:part)
             downloadStatus("«\(package.title)» готова без интернета");updateContext(context)
-        }catch{downloadStatus(Task.isCancelled ? "Загрузка приостановлена. Уже принятая часть сохранена.":error.localizedDescription)}}
+        }catch{downloadStatus(Task.isCancelled ? "Загрузка приостановлена. Уже принятая часть сохранена.":MapTransferMessage.describe(error))}}
     }
     func remove(_ package:MapPackage){
         guard !busy,let root,let saved=installed[package.id] else{return}

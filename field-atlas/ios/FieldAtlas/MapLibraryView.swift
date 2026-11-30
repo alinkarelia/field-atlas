@@ -15,6 +15,9 @@ struct MapLibraryView:View {
     @State private var importError:String?
     var onSelect:((MapPackage)->Void)?=nil
     private var filtered:[MapPackage]{maps.packages.filter{$0.matches(query)}}
+    private var showGeneralMessage:Bool{
+        !maps.message.isEmpty && !(maps.message==maps.downloadMessage && filtered.contains{$0.id==maps.lastDownloadID})
+    }
     var body:some View {
         NavigationStack{List{
             if query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {Section{
@@ -33,7 +36,7 @@ struct MapLibraryView:View {
                 ForEach(filtered){package in packageRow(package)}
                 if filtered.isEmpty{ContentUnavailableView.search(text:query);Text("Новых территорий пока нет в каталоге. Обновите каталог; съёмки и ручные отметки доступны в любом месте.").font(.footnote)}
             }
-            if !maps.message.isEmpty{Section{Text(maps.message).font(.footnote).accessibilityIdentifier("map-download-message")}}
+            if showGeneralMessage{Section{Text(maps.message).font(.footnote).accessibilityIdentifier("map-download-message")}}
             Section{
                 Button{Task{await maps.refreshCatalog()}}label:{Label("Обновить каталог",systemImage:"arrow.clockwise")}.disabled(maps.busy)
                 Button("Повторить подключение к онлайн-карте"){maps.retryOnline()}.accessibilityIdentifier("map-retry-online")
